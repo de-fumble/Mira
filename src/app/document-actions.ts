@@ -42,6 +42,37 @@ export async function importDocument(
   redirect(`/documents/${data.id}?imported=1&images=${n(left?.images)}&tables=${n(left?.tables)}`);
 }
 
+/**
+ * A document made from photos of a paper document (read page by page by
+ * /api/scan, put together in the browser), then opened in the editor, where
+ * the AI review starts on its own.
+ */
+export async function importScan(
+  rawTitle: string,
+  content: string,
+  scan: { pages: number; corrections: number; unsure: string[] },
+): Promise<{ error?: string }> {
+  if (typeof content !== "string" || typeof rawTitle !== "string") return { error: "Couldn’t make the document. Please try again." };
+  if (content.length > DOC_MAX_CHARS) return { error: "These pages are too long for one Mira document (about 50,000 words at most). Scan them as two documents." };
+  const words = countWords(toPlain(content));
+  if (!words) return { error: "Mira couldn’t find any writing on these pages." };
+  const { title, error: titleError } = cleanDocTitle(rawTitle.slice(0, DOC_TITLE_MAX));
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("documents")
+    .insert({ title: titleError ? "Scanned document" : title, content, word_count: words })
+    .select("id")
+    .single();
+  if (error || !data) return { error: "Couldn’t add the document. Please try again." };
+  revalidatePath("/documents");
+  const n = (v: unknown) => Math.max(0, Math.min(999, Math.floor(Number(v)) || 0));
+  const query = new URLSearchParams({ scanned: String(Math.max(1, n(scan?.pages))), fixed: String(n(scan?.corrections)) });
+  // The words to check, shown once in the note (a few, kept short).
+  const unsure = (Array.isArray(scan?.unsure) ? scan.unsure : []).filter((w) => typeof w === "string" && w.trim()).map((w) => w.trim().slice(0, 40)).slice(0, 6);
+  if (unsure.length) query.set("unsure", unsure.join("\n"));
+  redirect(`/documents/${data.id}?${query}`);
+}
+
 /** Autosave: the editor sends the whole text, with its formatting markers (and/or title). */
 export async function saveDocument(
   id: string,

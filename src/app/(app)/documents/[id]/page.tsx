@@ -8,6 +8,8 @@ import { NAV_BACK } from "@/components/PageTransition";
 import type { DocumentRow } from "@/lib/documents";
 import { getFeatures } from "@/lib/features";
 import { readReviewJob } from "@/lib/review/jobs";
+import { checkLength } from "@/lib/review/run-job";
+import { toPlain } from "@/lib/rich-text";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Document" };
@@ -34,6 +36,11 @@ async function Document({ params, searchParams }: Pick<PageProps<"/documents/[id
   const [{ id }, query] = await Promise.all([params, searchParams]);
   // Just uploaded (see importDocument): say what came across.
   const imported = query.imported ? { images: Number(query.images) || 0, tables: Number(query.tables) || 0 } : null;
+  // Just scanned (see importScan): what Mira did, and the words to check.
+  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  const scanned = query.scanned
+    ? { pages: Number(one(query.scanned)) || 1, corrections: Number(one(query.fixed)) || 0, unsure: (one(query.unsure) ?? "").split("\n").filter(Boolean).slice(0, 6) }
+    : null;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const [supabase, features] = await Promise.all([createClient(), getFeatures()]);
   const [{ data: doc }, job] = await Promise.all([
@@ -54,7 +61,9 @@ async function Document({ params, searchParams }: Pick<PageProps<"/documents/[id
       doc={{ id: doc.id, title: doc.title, content: doc.content, analysis: doc.analysis }}
       dictated={dictated}
       imported={imported}
-      reviewPending={job ? (job.state.place ?? { stage: "read" }) : null}
+      scanned={scanned}
+      // A scan is reviewed as soon as it opens (as if a review had been started).
+      reviewPending={job ? (job.state.place ?? { stage: "read" }) : scanned && !doc.analysis && !checkLength(toPlain(doc.content)) ? { stage: "read" } : null}
       dictationEnabled={features.recording}
     />
   );

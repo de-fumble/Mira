@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { createDocument } from "@/app/document-actions";
 import { NewDocumentButton } from "@/components/documents/NewDocumentButton";
 import { ReviewChip } from "@/components/documents/ReviewChip";
+import { ScanDocumentButton } from "@/components/documents/ScanDocumentButton";
 import { UploadDocumentButton } from "@/components/documents/UploadDocumentButton";
 import { NAV_FORWARD } from "@/components/PageTransition";
 import { Notice } from "@/components/ui";
@@ -31,6 +32,7 @@ export default function DocumentsPage(props: PageProps<"/documents">) {
             </p>
           </div>
           <div className="flex flex-none items-center gap-2">
+            <ScanDocumentButton compact />
             <UploadDocumentButton compact />
             <form action={createDocument}>
               <NewDocumentButton shortLabel="New" />
@@ -142,8 +144,9 @@ function EmptyState() {
               <NewDocumentButton label="Start dictating" />
             </form>
             <UploadDocumentButton label="Upload a document" align="left" />
+            <ScanDocumentButton label="Scan a page" />
           </div>
-          <p className="mt-3 text-[14px] text-ink-3">Already have one? Upload a Word document and dictate new parts into it.</p>
+          <p className="mt-3 text-[14px] text-ink-3">Already have one? Upload a Word document, or take a photo of a paper one, and dictate new parts into it.</p>
         </div>
         <ol className="flex flex-col gap-3">
           {steps.map(({ Icon, title, text }, i) => (

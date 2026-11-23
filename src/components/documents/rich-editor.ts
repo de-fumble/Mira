@@ -3,11 +3,12 @@
 // plain-text positions (review issues, dictation) onto the editor, and
 // putting dictated text in.
 
-import { Extension, type JSONContent } from "@tiptap/core";
+import { Extension, type Editor, type JSONContent } from "@tiptap/core";
+import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { separator, trimTrailingEmpty, type Block, type BlockType, type Mark, type Run } from "@/lib/rich-text";
+import { evenRows, separator, trimTrailingEmpty, type Block, type Mark, type Run, type TextType } from "@/lib/rich-text";
 
 const MARK_NAME: Record<Mark, string> = { b: "bold", i: "italic", u: "underline" };
 const MARK_OF: Record<string, Mark> = { bold: "b", italic: "i", underline: "u" };
@@ -23,6 +24,19 @@ export function blocksToContent(blocks: Block[]): JSONContent {
     );
   const content: JSONContent[] = [];
   for (const b of blocks) {
+    if (b.type === "table") {
+      content.push({
+        type: "table",
+        content: evenRows(b.rows).map((row, r) => ({
+          type: "tableRow",
+          content: row.map((cell) => {
+            const body = inline(cell);
+            return { type: r === 0 ? "tableHeader" : "tableCell", content: [{ type: "paragraph", ...(body.length ? { content: body } : {}) }] };
+          }),
+        })),
+      });
+      continue;
+    }
     const body = inline(b.runs);
     const para: JSONContent = { type: "paragraph", ...(body.length ? { content: body } : {}) };
     if (b.type === "p") content.push(para);
@@ -53,28 +67,82 @@ export type DocModel = {
 };
 
 export function docModel(doc: PMNode): DocModel {
-  type Item = { block: Block; start: number; end: number; pos: number[] };
+  // A stretch of text in the editor: a paragraph, heading or list item, or one table cell.
+  // `real[k]`: character k is in the editor (not the line between two paragraphs of a cell).
+  type Seg = { runs: Run[]; start: number; end: number; pos: number[]; real: number[] };
+  type Item = { block: Block; segs: Seg[] };
   const items: Item[] = [];
-  const visit = (node: PMNode, pos: number, listType: BlockType | null) => {
-    if (node.isTextblock) {
-      const type: BlockType = listType ?? (node.type.name === "heading" ? (node.attrs.level === 1 ? "h1" : "h2") : "p");
-      const start = pos + 1;
-      const runs: Run[] = [];
-      const charPos: number[] = [];
-      node.forEach((child, offset) => {
-        if (child.isText) {
-          const text = child.text ?? "";
-          runs.push({ text, marks: child.marks.map((m) => MARK_OF[m.type.name]).filter(Boolean) });
-          for (let k = 0; k < text.length; k++) charPos.push(start + offset + k);
-        } else if (child.type.name === "hardBreak") {
-          runs.push({ text: "\n", marks: [] });
-          charPos.push(start + offset);
-        }
+
+  /** A textblock's text with its formatting, and where each character is. */
+  const read = (node: PMNode, start: number): Seg => {
+    const runs: Run[] = [];
+    const pos: number[] = [];
+    node.forEach((child, offset) => {
+      if (child.isText) {
+        const text = child.text ?? "";
+        runs.push({ text, marks: child.marks.map((m) => MARK_OF[m.type.name]).filter(Boolean) });
+        for (let k = 0; k < text.length; k++) pos.push(start + offset + k);
+      } else if (child.type.name === "hardBreak") {
+        runs.push({ text: "\n", marks: [] });
+        pos.push(start + offset);
+      }
+    });
+    return { runs, start, end: start + node.content.size, pos, real: pos.map(() => 1) };
+  };
+
+  const empty = (at: number): Seg => ({ runs: [], start: at, end: at, pos: [], real: [] });
+
+  /** A table cell: its paragraphs become lines of one cell. */
+  const readCell = (cell: PMNode, cellPos: number): Seg => {
+    const lines: Seg[] = [];
+    cell.descendants((node, p) => {
+      if (!node.isTextblock) return true;
+      lines.push(read(node, cellPos + 1 + p + 1));
+      return false;
+    });
+    if (!lines.length) return empty(cellPos + 1);
+    const seg: Seg = { runs: [], start: lines[0].start, end: lines.at(-1)!.end, pos: [], real: [] };
+    lines.forEach((l, i) => {
+      if (i) {
+        seg.runs.push({ text: "\n", marks: [] });
+        seg.pos.push(lines[i - 1].end);
+        seg.real.push(0);
+      }
+      seg.runs.push(...l.runs);
+      seg.pos.push(...l.pos);
+      seg.real.push(...l.real);
+    });
+    return seg;
+  };
+
+  const readTable = (table: PMNode, pos: number) => {
+    const rows: Seg[][] = [];
+    table.forEach((row, rowOffset) => {
+      const rowPos = pos + 1 + rowOffset;
+      const cells: Seg[] = [];
+      row.forEach((cell, cellOffset) => {
+        const seg = readCell(cell, rowPos + 1 + cellOffset);
+        cells.push(seg);
+        // A merged cell keeps the columns lined up: the cells it covers are empty.
+        for (let k = 1; k < (cell.attrs.colspan ?? 1); k++) cells.push(empty(seg.end));
       });
-      items.push({ block: { type, runs }, start, end: start + node.content.size, pos: charPos });
+      rows.push(cells);
+    });
+    if (!rows.length) return;
+    const cols = Math.max(1, ...rows.map((r) => r.length));
+    for (const r of rows) while (r.length < cols) r.push(empty(r.at(-1)?.end ?? pos + 1));
+    items.push({ block: { type: "table", rows: rows.map((r) => r.map((c) => c.runs)) }, segs: rows.flat() });
+  };
+
+  const visit = (node: PMNode, pos: number, listType: TextType | null) => {
+    if (node.type.name === "table") return readTable(node, pos);
+    if (node.isTextblock) {
+      const type: TextType = listType ?? (node.type.name === "heading" ? (node.attrs.level === 1 ? "h1" : "h2") : "p");
+      const seg = read(node, pos + 1);
+      items.push({ block: { type, runs: seg.runs }, segs: [seg] });
       return;
     }
-    const childList: BlockType | null =
+    const childList: TextType | null =
       node.type.name === "bulletList" ? "ul" : node.type.name === "orderedList" ? "ol" : listType;
     node.forEach((child, offset) => visit(child, pos + 1 + offset, childList));
   };
@@ -85,20 +153,24 @@ export function docModel(doc: PMNode): DocModel {
   let plain = "";
   const at: number[] = [];
   const isText: number[] = [];
-  list.forEach((item, i) => {
-    if (i) {
-      const sep = separator(list[i - 1].block.type, item.block.type);
-      for (let k = 0; k < sep.length; k++) {
-        at.push(k === 0 ? list[i - 1].end : item.start);
-        isText.push(0);
-      }
-      plain += sep;
+  /** The characters between two stretches of text (not in the editor). */
+  const gap = (sep: string, prev: Seg, next: Seg) => {
+    for (let k = 0; k < sep.length; k++) {
+      at.push(k === 0 ? prev.end : next.start);
+      isText.push(0);
     }
-    for (const r of item.block.runs) plain += r.text;
-    at.push(...item.pos);
-    for (let k = 0; k < item.pos.length; k++) isText.push(1);
+    plain += sep;
+  };
+  list.forEach((item, i) => {
+    item.segs.forEach((seg, j) => {
+      if (j) gap("\n", item.segs[j - 1], seg); // table cells: one per line, like rich-text's blockText
+      else if (i) gap(separator(list[i - 1].block.type, item.block.type), list[i - 1].segs.at(-1)!, seg);
+      for (const r of seg.runs) plain += r.text;
+      at.push(...seg.pos);
+      isText.push(...seg.real);
+    });
   });
-  at.push(list.length ? list.at(-1)!.end : 1);
+  at.push(list.length ? list.at(-1)!.segs.at(-1)!.end : 1);
   return { blocks: list.map((i) => i.block), plain, at: Int32Array.from(at), isText: Uint8Array.from(isText) };
 }
 
@@ -197,3 +269,128 @@ export const FlatLists = Extension.create({
     };
   },
 });
+
+/* ------------------------------------------------------------------ */
+/* Tables                                                              */
+/* ------------------------------------------------------------------ */
+
+/** A table's first row is always its header row (that's how tables are saved), whatever rows are added, deleted or pasted. */
+const HeaderRow = Extension.create({
+  name: "miraHeaderRow",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        appendTransaction: (trs, _old, state) => {
+          if (!trs.some((t) => t.docChanged)) return null;
+          const { tableHeader, tableCell } = state.schema.nodes;
+          let tr: Transaction | null = null;
+          state.doc.descendants((node, pos) => {
+            if (node.type.name !== "table") return true;
+            node.forEach((row, rowOffset, r) => {
+              row.forEach((cell, cellOffset) => {
+                const want = r === 0 ? tableHeader : tableCell;
+                if (cell.type !== want) (tr ??= state.tr).setNodeMarkup(pos + 1 + rowOffset + 1 + cellOffset, want, cell.attrs);
+              });
+            });
+            return false;
+          });
+          return tr;
+        },
+      }),
+    ];
+  },
+});
+
+// A cell holds plain paragraphs (no headings, lists or tables inside it), which is what's saved and exported.
+export const TableExtensions = [
+  // Columns never narrower than this: on a phone a wide table scrolls sideways in its box rather than squashing "₦1,200,000".
+  Table.configure({ resizable: false, allowTableNodeSelection: false, cellMinWidth: 110 }),
+  TableRow,
+  TableHeader.extend({ content: "paragraph+" }),
+  TableCell.extend({ content: "paragraph+" }),
+  HeaderRow,
+];
+
+/** A table change, from the toolbar or said while dictating. */
+export type TableAction =
+  | { kind: "new"; rows: number; cols: number }
+  | { kind: "next" | "prev" | "row" | "column" | "delete_row" | "delete_column" | "exit" };
+
+/** Largest table that can be made in one go. */
+export const TABLE_MAX = { rows: 50, cols: 10 };
+
+/** Depth of the innermost `name` node around the selection, or -1. */
+function depthOf(state: EditorState, name: string): number {
+  const { $from } = state.selection;
+  for (let d = $from.depth; d > 0; d--) if ($from.node(d).type.name === name) return d;
+  return -1;
+}
+export const inTable = (state: EditorState) => depthOf(state, "table") >= 0;
+
+const caretAt = (editor: Editor, pos: number) =>
+  editor.view.dispatch(editor.state.tr.setSelection(TextSelection.near(editor.state.doc.resolve(Math.max(0, Math.min(pos, editor.state.doc.content.size))))));
+
+/** Below the table the cursor is in (an empty paragraph there, made if needed). */
+function leaveTable(editor: Editor) {
+  const { state } = editor;
+  const d = depthOf(state, "table");
+  if (d < 0) return;
+  const after = state.selection.$from.after(d);
+  const next = state.doc.nodeAt(after);
+  if (next?.type.name === "paragraph" && next.content.size === 0) return caretAt(editor, after + 1);
+  const tr = state.tr.insert(after, state.schema.nodes.paragraph.create());
+  editor.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView());
+}
+
+/**
+ * Makes a table change with the cursor at `at` (where dictation got to).
+ * False when it can't be done there (e.g. "next cell" outside a table).
+ * Afterwards the cursor is where the writer carries on: the first cell of a
+ * new table or row, the end of the cell moved to, or below the table.
+ */
+export function runTableAction(editor: Editor, at: number, action: TableAction): boolean {
+  caretAt(editor, at);
+  const table = inTable(editor.state);
+  let ok = true;
+  switch (action.kind) {
+    case "new": {
+      if (table) leaveTable(editor);
+      const rows = Math.max(1, Math.min(TABLE_MAX.rows, action.rows));
+      const cols = Math.max(1, Math.min(TABLE_MAX.cols, action.cols));
+      ok = editor.commands.insertTable({ rows, cols, withHeaderRow: true });
+      break;
+    }
+    case "exit":
+      if (!table) return false;
+      leaveTable(editor);
+      break;
+    case "next":
+      // At the last cell, a new row (like Tab).
+      ok = table && (editor.commands.goToNextCell() || editor.chain().addRowAfter().goToNextCell().run());
+      break;
+    case "prev":
+      ok = table && editor.commands.goToPreviousCell();
+      break;
+    case "row": {
+      const d = depthOf(editor.state, "tableRow");
+      if (d < 0 || !editor.commands.addRowAfter()) return false;
+      caretAt(editor, editor.state.selection.$from.after(d) + 1); // first cell of the new row
+      break;
+    }
+    case "column":
+      ok = table && editor.commands.addColumnAfter() && editor.commands.goToNextCell();
+      break;
+    case "delete_row":
+      ok = table && editor.commands.deleteRow();
+      break;
+    case "delete_column":
+      ok = table && editor.commands.deleteColumn();
+      break;
+  }
+  if (!ok) return false;
+  // Moving to a cell selects its text: carry on after it instead of typing over it.
+  const sel = editor.state.selection;
+  if (!sel.empty || !(sel instanceof TextSelection)) caretAt(editor, sel.to);
+  editor.view.dispatch(editor.state.tr.scrollIntoView());
+  return true;
+}

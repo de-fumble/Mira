@@ -170,6 +170,14 @@ body {
   pointer-events: none;
 }
 .doc-prose[contenteditable="false"] { cursor: default; }
+/* Tables: scroll sideways on a narrow screen rather than squashing the columns. */
+.doc-prose .tableWrapper { overflow-x: auto; margin-left: -0.25rem; margin-right: -0.25rem; padding: 0 0.25rem; }
+.doc-prose table { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 0.94em; line-height: 1.5; }
+.doc-prose th, .doc-prose td { border: 1px solid var(--color-line-strong); padding: 0.45em 0.65em; vertical-align: top; text-align: left; position: relative; }
+.doc-prose th { background: var(--color-sunken); font-weight: 620; }
+.doc-prose td p, .doc-prose th p { margin: 0; }
+.doc-prose td p + p, .doc-prose th p + p { margin-top: 0.3em; }
+.doc-prose .selectedCell::after { content: ""; position: absolute; inset: 0; background: var(--color-accent-soft); opacity: 0.6; pointer-events: none; }
 
 /* ---------- Motion ---------- */
 @keyframes page-in {

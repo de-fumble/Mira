@@ -95,7 +95,7 @@ const BriefSchema = z.object({
     .describe("Names of people, places, organisations, products and specialist terms, spelled exactly as in the document (at most 60)"),
 });
 
-const UNDERSTAND_SYSTEM = `You read a document before it is proofread. It was dictated by voice, so it may contain speech-recognition mistakes — ignore them here.
+const UNDERSTAND_SYSTEM = `You read a document before it is proofread. It was dictated by voice or read from a photo of a page, so it may contain recognition mistakes — ignore them here.
 
 Describe the document so a proofreader can judge every sentence in context: what it is, what it is for, who it is for, its tone and its variety of English, and the names and specialist terms it uses (copied exactly as written).
 
@@ -129,7 +129,7 @@ const CheckSchema = z.object({
 });
 type AiIssue = z.infer<typeof CheckSchema>["issues"][number];
 
-const CHECK_SYSTEM = `You proofread part of a document that someone dictated by voice. The text came from speech recognition, then the writer may have edited it. You are given what the document is, who it is for and its tone — judge every sentence against that.
+const CHECK_SYSTEM = `You proofread part of a document that someone dictated by voice (or that was read from a photo of a page). The text came from speech or text recognition, then the writer may have edited it. You are given what the document is, who it is for and its tone — judge every sentence against that.
 
 Report problems a careful human proofreader would fix, in four categories:
 - spelling: misspelt words, and words the speech recognition misheard as a similar-sounding word ("their/there", "weight/wait", "except/accept", "sails/sales") where the intended word is clear from context. Wrong capitals on names, places, days and months.
@@ -142,6 +142,7 @@ Rules:
 - Name the sentence by its ID and copy the quote exactly from it — same spelling, punctuation and capitals. Never paraphrase a quote.
 - Keep quotes short: only the wrong words for spelling and grammar.
 - Respect the writer's variety of English and tone. Don't flag style preferences, deliberate informal wording, or the names and terms listed in the context.
+- Headings, list items and table cells (short lines such as "Name", "Q3 sales" or "₦2.4m") don't need to be full sentences: don't flag them for being short or having no full stop.
 - Skip anything listed in <already_flagged>.
 - One entry per problem. Use confidence "low" when you're guessing.
 - If the part is clean, return an empty list. Never invent problems.`;

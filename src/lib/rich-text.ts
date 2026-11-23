@@ -8,6 +8,10 @@
 //   A line ending in \ continues on the next line (a line break, not a new paragraph).
 //   Paragraphs are separated by a blank line. \* \_ \+ \\ … are literal characters.
 //
+//   | Name | Role |        A table: one line per row, the first row is the
+//   | --- | --- |          header row. \| is a bar inside a cell, <br> a line
+//   | Ada | Finance |      break inside a cell.
+//
 // Old plain-text documents read the same way: a single newline is a line
 // break, a blank line starts a new paragraph.
 
@@ -15,8 +19,12 @@ export type Mark = "b" | "i" | "u";
 /** Text with the same formatting. A "\n" in text is a line break. */
 export type Run = { text: string; marks: Mark[] };
 /** One paragraph, heading or list item ("ul"/"ol" = one bullet/numbered item). */
-export type BlockType = "p" | "h1" | "h2" | "ul" | "ol";
-export type Block = { type: BlockType; runs: Run[] };
+export type TextType = "p" | "h1" | "h2" | "ul" | "ol";
+export type TextBlock = { type: TextType; runs: Run[] };
+/** A table: rows of cells (every row has the same number); the first row is the header row. A cell's text may hold line breaks. */
+export type TableBlock = { type: "table"; rows: Run[][][] };
+export type Block = TextBlock | TableBlock;
+export type BlockType = Block["type"];
 
 const MARK_ORDER: Mark[] = ["b", "i", "u"];
 const DELIMS: [Mark, string][] = [
@@ -25,11 +33,13 @@ const DELIMS: [Mark, string][] = [
   ["i", "_"],
 ];
 const TOKEN: Record<Mark, string> = { b: "**", i: "_", u: "++" };
-const ESCAPABLE = "\\*_+#-•.)";
+const ESCAPABLE = "\\*_+#-•.)|<";
 const sortMarks = (m: Mark[]) => MARK_ORDER.filter((x) => m.includes(x));
 const sameMarks = (a: Mark[], b: Mark[]) => a.length === b.length && a.every((m, i) => m === b[i]);
 
-export const blockText = (b: Block) => b.runs.map((r) => r.text).join("");
+const runsText = (runs: Run[]) => runs.map((r) => r.text).join("");
+/** A block's words. A table's cells, row by row, each on its own line (so the review reads each cell on its own). */
+export const blockText = (b: Block) => (b.type === "table" ? b.rows.flat().map(runsText).join("\n") : runsText(b.runs));
 const isList = (t: BlockType) => t === "ul" || t === "ol";
 /** What goes between two blocks in the plain text: items of one list sit on consecutive lines. */
 export const separator = (a: BlockType, b: BlockType) => (isList(a) && a === b ? "\n" : "\n\n");
@@ -108,13 +118,64 @@ function mergeRuns(runs: Run[]): Run[] {
 
 const trailingBackslashes = (line: string) => line.length - line.replace(/\\+$/, "").length;
 
+/* Tables */
+
+const TABLE_ROW = /^[ \t]*\|.*\|[ \t]*$/;
+const TABLE_RULE = /^[ \t]*\|(?:[ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*$/;
+const BR = /<br\s*\/?>/gi;
+
+/** "| a | b \\| c |" → ["a", "b \\| c"] (escapes are kept for parseInline). */
+function splitRow(line: string): string[] {
+  const body = line.trim().slice(1);
+  const cells: string[] = [];
+  // The one space written on each side of a cell is padding; any others are the cell's own.
+  const unpad = (c: string) => c.replace(/^ /, "").replace(/ $/, "");
+  let cur = "";
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] === "\\" && i + 1 < body.length) {
+      cur += body[i] + body[i + 1];
+      i++;
+    } else if (body[i] === "|") {
+      cells.push(unpad(cur));
+      cur = "";
+    } else cur += body[i];
+  }
+  if (cur.trim()) cells.push(unpad(cur)); // (a row missing its closing bar)
+  return cells;
+}
+
+/** Every row the same length (short rows get empty cells). */
+export function evenRows(rows: Run[][][]): Run[][][] {
+  const cols = Math.max(1, ...rows.map((r) => r.length));
+  return rows.map((r) => (r.length === cols ? r : [...r, ...Array.from({ length: cols - r.length }, () => [])]));
+}
+
+function parseTable(lines: string[]): TableBlock {
+  const rows = [lines[0], ...lines.slice(2)].map((line) =>
+    splitRow(line).map((cell) => {
+      const runs: Run[] = [];
+      // (A <br> written as \<br> is the characters themselves.)
+      parseInline(cell.replace(BR, (m, at: number) => (cell[at - 1] === "\\" ? m : "\n")), [], runs);
+      return mergeRuns(runs);
+    }),
+  );
+  return { type: "table", rows: evenRows(rows) };
+}
+
+const isTableChunk = (lines: string[]) => lines.length >= 2 && TABLE_RULE.test(lines[1]) && lines.every((l) => TABLE_ROW.test(l));
+
 /** Stored text → blocks. */
 export function parseDoc(stored: string): Block[] {
   const blocks: Block[] = [];
   const chunks = stored.replace(/\r\n?/g, "\n").split(/\n[ \t]*\n/);
   for (const chunk of chunks) {
     if (!chunk.trim()) continue;
-    const raw: { type: BlockType; text: string }[] = [];
+    const lines = chunk.split("\n").filter((l) => l.trim());
+    if (isTableChunk(lines)) {
+      blocks.push(parseTable(lines));
+      continue;
+    }
+    const raw: { type: TextType; text: string }[] = [];
     let continued = false;
     for (let line of chunk.split("\n")) {
       // A line ending in an unescaped backslash continues on the next one.
@@ -161,7 +222,7 @@ function tidyRuns(runs: Run[]): Run[] {
 
 const escapeText = (t: string) => t.replace(/[\\*_+]/g, "\\$&");
 
-function serializeRuns(runs: Run[]): string {
+function serializeRuns(runs: Run[], inCell = false): string {
   let out = "";
   const open: Mark[] = [];
   const close = () => (out += TOKEN[open.pop()!]);
@@ -174,13 +235,20 @@ function serializeRuns(runs: Run[]): string {
         out += TOKEN[m];
       }
     }
-    out += escapeText(r.text).replace(/\n/g, "\\\n");
+    const text = escapeText(r.text);
+    out += inCell ? text.replace(/\|/g, "\\|").replace(/<(br\s*\/?>)/gi, "\\<$1").replace(/\n/g, "<br>") : text.replace(/\n/g, "\\\n");
   }
   while (open.length) close();
   return out;
 }
 
-const PREFIX: Record<BlockType, string> = { p: "", h1: "# ", h2: "## ", ul: "- ", ol: "" };
+function serializeTable(b: TableBlock): string {
+  const rows = evenRows(b.rows);
+  const line = (row: Run[][]) => `| ${row.map((cell) => serializeRuns(cell, true)).join(" | ")} |`;
+  return [line(rows[0] ?? [[]]), `|${" --- |".repeat(rows[0]?.length || 1)}`, ...rows.slice(1).map(line)].join("\n");
+}
+
+const PREFIX: Record<TextType, string> = { p: "", h1: "# ", h2: "## ", ul: "- ", ol: "" };
 
 /** Blocks → stored text. Empty paragraphs at the very end are left off. */
 export function serializeDoc(blocks: Block[]): string {
@@ -192,9 +260,14 @@ export function serializeDoc(blocks: Block[]): string {
     // (List items are grouped by type, not by spacing, so a blank line between two is harmless.)
     if (i) out += marked ? "\n\n" : separator(list[i - 1].type, b.type);
     n = b.type === "ol" && list[i - 1]?.type === "ol" ? n + 1 : 1;
+    if (b.type === "table") {
+      out += serializeTable(b);
+      marked = false;
+      return;
+    }
     let line = serializeRuns(b.runs);
-    // Paragraph text that would read back as a heading or list item.
-    if (b.type === "p") line = line.replace(/^(#{1,2}) /, "\\$1 ").replace(/^([-•]) /, "\\$1 ").replace(/^(\d{1,3})([.)]) /, "$1\\$2 ");
+    // Paragraph text that would read back as a heading, list item or table.
+    if (b.type === "p") line = line.replace(/^(#{1,2}) /, "\\$1 ").replace(/^([-•]) /, "\\$1 ").replace(/^(\d{1,3})([.)]) /, "$1\\$2 ").replace(/^\|/, "\\|");
     let full = (b.type === "ol" ? `${n}. ` : PREFIX[b.type]) + line;
     // A last line of only spaces (or an empty paragraph) would read as a blank line: end it with "\".
     marked = !full.slice(full.lastIndexOf("\n") + 1).trim();

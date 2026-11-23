@@ -10,10 +10,16 @@ import {
   Packer,
   PageNumber,
   Paragraph,
+  ShadingType,
+  Table,
+  TableCell,
+  TableLayoutType,
+  TableRow,
   TextRun,
+  WidthType,
 } from "docx";
 import PDFDocument from "pdfkit";
-import { parseDoc, type Run } from "./rich-text";
+import { evenRows, parseDoc, type Run, type TableBlock } from "./rich-text";
 import { formatClock, formatDuration, speakerLabel, type MeetingSummary, type Segment } from "./transcript";
 
 /** Everything an exported file contains. */
@@ -248,15 +254,54 @@ function docxRuns(runs: Run[], size: number, bold = false): TextRun[] {
   return out;
 }
 
-/** A document as a clean Word file: title, its headings, lists and bold text, page numbers. */
+const LINE = "C7C7CC";
+const HEADER_FILL = "F2F2F4";
+/** The text area of an A4 page with 1-inch margins, in twentieths of a point. */
+const DOCX_TEXT_WIDTH = 11906 - 2 * 1440;
+
+/** A Word table: full width, equal columns, the first row shaded and repeated on each page. */
+function docxTable(b: TableBlock): Table {
+  const rows = evenRows(b.rows);
+  const cols = rows[0]?.length || 1;
+  const colWidth = Math.floor(DOCX_TEXT_WIDTH / cols);
+  const border = { style: BorderStyle.SINGLE, size: 4, color: LINE };
+  return new Table({
+    width: { size: DOCX_TEXT_WIDTH, type: WidthType.DXA },
+    columnWidths: Array.from({ length: cols }, () => colWidth),
+    layout: TableLayoutType.FIXED,
+    borders: { top: border, bottom: border, left: border, right: border, insideHorizontal: border, insideVertical: border },
+    rows: rows.map(
+      (row, r) =>
+        new TableRow({
+          tableHeader: r === 0,
+          cantSplit: true,
+          children: row.map(
+            (cell) =>
+              new TableCell({
+                width: { size: colWidth, type: WidthType.DXA },
+                margins: { top: 80, bottom: 80, left: 120, right: 120 },
+                shading: r === 0 ? { type: ShadingType.CLEAR, color: "auto", fill: HEADER_FILL } : undefined,
+                children: [new Paragraph({ spacing: { after: 0, line: 276 }, children: docxRuns(cell, 21, r === 0) })],
+              }),
+          ),
+        }),
+    ),
+  });
+}
+
+/** A document as a clean Word file: title, its headings, lists, tables and bold text, page numbers. */
 export async function buildDocumentDocx(d: ExportDocument): Promise<Buffer> {
   const blocks = parseDoc(d.content);
-  const body: Paragraph[] = [];
+  const body: (Paragraph | Table)[] = [];
   let numbered = 0; // each numbered list starts again at 1
   blocks.forEach((b, i) => {
     const prev = blocks[i - 1]?.type;
     const next = blocks[i + 1]?.type;
-    if (b.type === "h1" || b.type === "h2") {
+    if (b.type === "table") {
+      body.push(docxTable(b));
+      // Word runs a table into whatever follows it: leave a little space.
+      body.push(new Paragraph({ spacing: { after: 120 }, children: [] }));
+    } else if (b.type === "h1" || b.type === "h2") {
       const h1 = b.type === "h1";
       body.push(
         new Paragraph({
@@ -350,7 +395,7 @@ export function buildDocumentPdf(d: ExportDocument): Promise<Buffer> {
     doc.moveDown(1);
 
     /** One block's runs at (x, y), each in its own style, flowing as one paragraph. */
-    const write = (runs: Run[], x: number, w: number, size: number, bold = false) => {
+    const write = (runs: Run[], x: number, w: number, size: number, bold = false, lineGap = 4) => {
       const parts = runs.filter((r) => r.text);
       if (!parts.length) {
         doc.font("body").fontSize(size).text(" ", x, doc.y, { width: w });
@@ -362,17 +407,54 @@ export function buildDocumentPdf(d: ExportDocument): Promise<Buffer> {
           .font(bold || r.marks.includes("b") ? "bold" : "body")
           .fontSize(size)
           .fillColor(ink);
-        const opts = { continued: !last, underline: r.marks.includes("u"), oblique: r.marks.includes("i") ? 12 : false, lineGap: 4 };
+        const opts = { continued: !last, underline: r.marks.includes("u"), oblique: r.marks.includes("i") ? 12 : false, lineGap };
         if (i === 0) doc.text(r.text, x, doc.y, { ...opts, width: w });
         else doc.text(r.text, opts);
       });
+    };
+
+    /** A table: equal columns, the header row shaded and repeated when the table runs onto a new page. */
+    const table = (b: TableBlock) => {
+      const rows = evenRows(b.rows);
+      const cols = rows[0]?.length || 1;
+      const colW = width / cols;
+      const pad = 6;
+      const size = 10.5;
+      const text = (cell: Run[]) => cell.map((r) => r.text).join("");
+      const rowHeight = (row: Run[][], header: boolean) =>
+        Math.max(...row.map((cell) => doc.font(header ? "bold" : "body").fontSize(size).heightOfString(text(cell) || " ", { width: colW - pad * 2, lineGap: 2 }))) + pad * 2 + 2;
+      const bottom = () => doc.page.height - doc.page.margins.bottom;
+      const drawRow = (row: Run[][], header: boolean) => {
+        const h = rowHeight(row, header);
+        const top = doc.y;
+        row.forEach((cell, c) => {
+          const x = margin + c * colW;
+          if (header) doc.rect(x, top, colW, h).fill(`#${HEADER_FILL}`);
+          doc.rect(x, top, colW, h).lineWidth(0.6).strokeColor(`#${LINE}`).stroke();
+          doc.y = top + pad;
+          write(cell, x + pad, colW - pad * 2, size, header, 2);
+        });
+        doc.x = margin;
+        doc.y = top + h;
+      };
+      if (rows.length && doc.y + rowHeight(rows[0], true) + (rows[1] ? rowHeight(rows[1], false) : 0) > bottom()) doc.addPage();
+      rows.forEach((row, r) => {
+        if (r && doc.y + rowHeight(row, false) > bottom()) {
+          doc.addPage();
+          drawRow(rows[0], true); // the header again at the top of the new page
+        }
+        drawRow(row, r === 0);
+      });
+      doc.moveDown(0.8);
     };
 
     const blocks = parseDoc(d.content);
     let n = 0;
     blocks.forEach((b, i) => {
       const next = blocks[i + 1]?.type;
-      if (b.type === "h1" || b.type === "h2") {
+      if (b.type === "table") {
+        table(b);
+      } else if (b.type === "h1" || b.type === "h2") {
         const h1 = b.type === "h1";
         if (doc.y > doc.page.height - margin - 90) doc.addPage(); // keep a heading with what follows
         if (i) doc.moveDown(h1 ? 0.5 : 0.3);

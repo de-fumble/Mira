@@ -112,7 +112,10 @@ export function joinDictated(before: string, insert: string): string {
 /* Spoken commands that control dictation                              */
 /* ------------------------------------------------------------------ */
 
-export type ControlCommand = "end" | "pause" | "caps_on" | "caps_off" | "scratch";
+export type ControlCommand = "end" | "pause" | "caps_on" | "caps_off" | "scratch" | TableCommand;
+/** Table commands change the document's structure, so the editor carries them out (see applyDictation). */
+export type TableCommand = "table_new" | "cell_next" | "cell_prev" | "row_add" | "column_add" | "row_delete" | "column_delete" | "table_exit";
+export const isTableCommand = (c: ControlCommand): c is TableCommand => /^(table|cell|row|column)_/.test(c);
 
 // When a command counts (rather than being words in a sentence):
 // "anywhere" — distinctive enough to work mid-sentence;
@@ -127,7 +130,47 @@ const CONTROLS: { cmd: ControlCommand; phrases: string[]; pause: "anywhere" | "e
   { cmd: "caps_on", phrases: ["all caps on", "caps lock on", "caps on"], pause: "either" },
   { cmd: "caps_off", phrases: ["all caps off", "caps lock off", "caps off"], pause: "either" },
   { cmd: "scratch", phrases: ["scratch that"], pause: "after" },
+  // Tables. ("create a table with 4 rows" is matched by TABLE_RE below.)
+  { cmd: "table_new", phrases: ["create a table", "insert a table", "add a table", "make a table", "new table", "create table", "insert table"], pause: "either" },
+  { cmd: "cell_next", phrases: ["next cell"], pause: "either" },
+  { cmd: "cell_prev", phrases: ["previous cell"], pause: "either" },
+  { cmd: "row_add", phrases: ["new row", "add a row", "add row", "add another row", "insert a row", "insert row"], pause: "either" },
+  { cmd: "column_add", phrases: ["new column", "add a column", "add column", "add another column", "insert a column", "insert column"], pause: "either" },
+  { cmd: "row_delete", phrases: ["delete row", "delete this row", "delete the row", "remove row", "remove this row"], pause: "either" },
+  { cmd: "column_delete", phrases: ["delete column", "delete this column", "delete the column", "remove column", "remove this column"], pause: "either" },
+  { cmd: "table_exit", phrases: ["exit table", "exit the table", "leave table", "leave the table", "finish table", "out of the table"], pause: "either" },
 ];
+
+// "create a table with 10 rows", "insert a table with 3 columns and 5 rows",
+// "make a table of four rows by two columns": distinctive enough to count anywhere.
+const NUMBER_WORDS = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(" ");
+const TENS: Record<string, number> = { twenty: 20, thirty: 30, forty: 40, fifty: 50 };
+const NUM = `(\\d{1,3}|(?:twenty|thirty|forty|fifty)(?:[\\s-](?:one|two|three|four|five|six|seven|eight|nine))?|${NUMBER_WORDS.join("|")})`;
+const DIM = `${NUM}\\s+(rows?|columns?|cols?)`;
+const TABLE_RE = new RegExp(
+  `\\b(?:create|insert|add|make|draw|start|put in)\\s+(?:(?:a|an|the|new)\\s+)*table\\s+(?:with|of|that has|having|containing)\\s+${DIM}(?:\\s*(?:,|and|by|x|with)?\\s*${DIM})?`,
+  "gi",
+);
+function toNumber(word: string): number {
+  const w = word.toLowerCase().replace(/-/g, " ");
+  if (/^\d+$/.test(w)) return Number(w);
+  const [tens, unit] = w.split(/\s+/);
+  if (TENS[tens] !== undefined) return TENS[tens] + (unit ? NUMBER_WORDS.indexOf(unit) + 1 : 0);
+  return NUMBER_WORDS.indexOf(w) + 1;
+}
+/** The rows and columns asked for (3 of each when not said). */
+function tableSize(m: RegExpExecArray): { rows: number; cols: number } {
+  const size = { rows: 3, cols: 3 };
+  for (const [n, unit] of [
+    [m[1], m[2]],
+    [m[3], m[4]],
+  ]) {
+    if (!n || !unit) continue;
+    if (/^row/i.test(unit)) size.rows = toNumber(n);
+    else size.cols = toNumber(n);
+  }
+  return size;
+}
 const phraseRe = (p: string) =>
   p
     .split(" ")
@@ -140,8 +183,13 @@ const CONTROL_RES = CONTROLS.map((c) => ({
 const PAUSE_BEFORE = /(?:^|[,.;:!?])\s*$/;
 const PAUSE_AFTER = /^\s*(?:[,.;:!?]|$)/;
 
-function findControl(text: string): { cmd: ControlCommand; start: number; end: number } | null {
-  let best: { cmd: ControlCommand; start: number; end: number } | null = null;
+type Hit = { cmd: ControlCommand; start: number; end: number; size?: { rows: number; cols: number } };
+
+function findControl(text: string): Hit | null {
+  let best: Hit | null = null;
+  TABLE_RE.lastIndex = 0;
+  const t = TABLE_RE.exec(text);
+  if (t) best = { cmd: "table_new", start: t.index, end: t.index + t[0].length, size: tableSize(t) };
   for (const c of CONTROL_RES) {
     c.re.lastIndex = 0;
     let m: RegExpExecArray | null;
@@ -159,7 +207,7 @@ function findControl(text: string): { cmd: ControlCommand; start: number; end: n
   return best;
 }
 
-type Op = { text: string } | { cmd: ControlCommand };
+export type Op = { text: string } | { cmd: ControlCommand; size?: { rows: number; cols: number } };
 
 /** Splits what was heard into words to type and control commands, in order. */
 export function splitCommands(raw: string): Op[] {
@@ -170,12 +218,14 @@ export function splitCommands(raw: string): Op[] {
     // (what comes before is kept, as it would be for any pause).
     const before = rest.slice(0, hit.start).replace(/[ \t]+$/, "");
     if (before.trim()) ops.push({ text: before });
-    ops.push({ cmd: hit.cmd });
+    ops.push(hit.size ? { cmd: hit.cmd, size: hit.size } : { cmd: hit.cmd });
     rest = rest.slice(hit.end).replace(/^[ \t]*[,.;:!?]*/, "");
   }
   if (rest.trim()) ops.push({ text: rest });
   return ops;
 }
+
+const countWordsIn = (t: string) => t.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
 
 /** "scratch that": removes the last sentence (or the line break just said). */
 export function scratchLast(text: string): string {
@@ -203,20 +253,35 @@ export const freshDictation = (): DictationState => ({ text: "", caps: false, en
  */
 export function applyDictation(
   state: DictationState,
-  raw: string,
+  raw: string | Op[],
   before: string,
-): { state: DictationState; pause: boolean; end: boolean } {
+): {
+  state: DictationState;
+  pause: boolean;
+  end: boolean;
+  /** A table command: the editor carries it out, then applies `rest` where the cursor is then. */
+  table?: { cmd: TableCommand; size?: { rows: number; cols: number }; rest: Op[] };
+} {
   if (state.ended) return { state, pause: false, end: false };
   let { text, caps, commands } = state;
   let pause = false;
   let ended = false;
-  for (const op of splitCommands(raw)) {
+  const ops = typeof raw === "string" ? splitCommands(raw) : raw;
+  for (const [i, op] of ops.entries()) {
     if ("text" in op) {
       const piece = joinDictated(before + text, cleanDictation(op.text));
       text += caps ? piece.toUpperCase() : piece;
       continue;
     }
     commands++;
+    if (isTableCommand(op.cmd)) {
+      // The speech service marks the pause before a command with a comma ("Region, next cell").
+      // Moving on from a cell, a full stop after a short entry is that pause too ("Ada. Next cell.").
+      text = text.replace(/[,;:]+$/, "");
+      if (op.cmd !== "table_new" && countWordsIn(text) <= 4 && !/[.!?]\s/.test(text.trim())) text = text.replace(/\.+$/, "");
+      // (A pause or "end dictation" said after it is handled with the rest.)
+      return { state: { text, caps, ended, commands }, pause, end: false, table: { cmd: op.cmd, size: op.size, rest: ops.slice(i + 1) } };
+    }
     if (op.cmd === "caps_on") caps = true;
     else if (op.cmd === "caps_off") caps = false;
     else if (op.cmd === "scratch") text = scratchLast(text);
@@ -265,6 +330,19 @@ export const COMMAND_GUIDE: { title: string; items: CommandGuideItem[] }[] = [
     items: [
       { say: ["new line"], does: "Starts a new line." },
       { say: ["new paragraph"], does: "Starts a new paragraph." },
+    ],
+  },
+  {
+    title: "Tables",
+    items: [
+      { say: ["create a table with 10 rows"], does: "Adds a table and starts in its first cell. Add “and 4 columns” to choose how wide (3 if you don’t)." },
+      { say: ["next cell"], does: "Moves to the next cell (a new row after the last one)." },
+      { say: ["previous cell"], does: "Goes back a cell." },
+      { say: ["new row"], does: "Adds a row below this one." },
+      { say: ["new column"], does: "Adds a column to the right." },
+      { say: ["delete row"], does: "Removes this row." },
+      { say: ["delete column"], does: "Removes this column." },
+      { say: ["exit table"], does: "Carries on below the table." },
     ],
   },
   {

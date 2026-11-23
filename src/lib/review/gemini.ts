@@ -83,15 +83,21 @@ export async function generateJson<S extends z.ZodType>(opts: {
   /** Cap for the first model, so the backups still get a turn. */
   firstModelMaxMs?: number;
   maxOutputTokens?: number;
+  /** Pictures sent before the prompt (base64), e.g. a photo of a page. */
+  images?: { mimeType: string; data: string }[];
+  /** How much the model reasons before answering (the model's own default if not set). */
+  thinking?: "minimal" | "low" | "medium" | "high";
 }): Promise<{ data: z.infer<S>; model: string; attempts: Attempt[]; usage: Usage }> {
   const key = requireKey();
+  const images = (opts.images ?? []).map((i) => ({ inlineData: { mimeType: i.mimeType, data: i.data } }));
   const body = JSON.stringify({
     systemInstruction: { parts: [{ text: opts.system }] },
-    contents: [{ role: "user", parts: [{ text: opts.prompt }] }],
+    contents: [{ role: "user", parts: [...images, { text: opts.prompt }] }],
     generationConfig: {
       responseMimeType: "application/json",
       responseJsonSchema: z.toJSONSchema(opts.schema),
       maxOutputTokens: opts.maxOutputTokens ?? 32768,
+      ...(opts.thinking ? { thinkingConfig: { thinkingLevel: opts.thinking } } : {}),
     },
   });
 

@@ -1,9 +1,9 @@
 // Opening someone's own file as a Mira document (in the browser, before
 // anything is sent): Word (.docx) and plain text. Headings, bold, italic,
-// underline and lists come across; images and page layout don't.
+// underline, lists and tables come across; images and page layout don't.
 
 import { DOC_MAX_CHARS, DOC_TITLE_MAX } from "./documents";
-import { blockText, serializeDoc, type Block, type BlockType, type Mark, type Run } from "./rich-text";
+import { blockText, evenRows, serializeDoc, type Block, type Mark, type Run, type TextType } from "./rich-text";
 
 export const IMPORT_ACCEPT = ".docx,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain";
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
@@ -43,7 +43,7 @@ export async function readDocumentFile(file: File): Promise<Imported> {
       throw new ImportError("Mira couldn’t read this Word file. If it has a password, remove it in Word and try again.");
     }
     const root = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html").body;
-    left = { images: root.querySelectorAll("img").length, tables: root.querySelectorAll("table").length };
+    left = { images: root.querySelectorAll("img").length, tables: 0 }; // (tables come across now)
     blocks = htmlToBlocks(root);
   }
 
@@ -126,9 +126,56 @@ function tidy(runs: Run[]): Run[] {
   return out;
 }
 
+/** The rows of a table, not of tables inside its cells. */
+const ownRows = (table: Element) => [...table.querySelectorAll(":scope > tr, :scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr")];
+const ownCells = (tr: Element) => [...tr.children].filter((c) => c.tagName === "TD" || c.tagName === "TH");
+
+/**
+ * Everything in a table cell, as lines of one cell (cells hold plain text):
+ * its paragraphs, list items ("• …") and the rows of a table inside it ("a | b").
+ */
+function cellRuns(cell: Element): Run[] {
+  const out: Run[] = [];
+  const line = () => out.length && out.push({ text: "\n", marks: [] });
+  const list = (el: Element) => {
+    let n = 0;
+    for (const li of el.children) {
+      if (li.tagName !== "LI") continue;
+      line();
+      const item: Run[] = []; // (on its own, so a paragraph inside the item doesn't start a new line)
+      inline(li, [], item);
+      out.push({ text: el.tagName === "OL" ? `${++n}. ` : "• ", marks: [] }, ...item);
+      for (const sub of li.querySelectorAll(":scope > ul, :scope > ol")) list(sub);
+    }
+  };
+  const walk = (node: Element) => {
+    for (const child of node.childNodes) {
+      if (!isEl(child)) {
+        inlineNode(child, [], out);
+        continue;
+      }
+      if (isList(child)) list(child);
+      else if (child.tagName === "TABLE") {
+        for (const tr of ownRows(child)) {
+          line();
+          ownCells(tr).forEach((c, i) => {
+            if (i) out.push({ text: " | ", marks: [] });
+            out.push(...cellRuns(c).map((r) => (r.text === "\n" ? { ...r, text: " " } : r)));
+          });
+        }
+      } else if (/^(P|DIV|H[1-6])$/.test(child.tagName)) {
+        line();
+        inline(child, /^H/.test(child.tagName) ? ["b"] : [], out);
+      } else inlineNode(child, [], out);
+    }
+  };
+  walk(cell);
+  return tidy(out);
+}
+
 export function htmlToBlocks(root: Element): Block[] {
   const blocks: Block[] = [];
-  const push = (type: BlockType, runs: Run[]) => {
+  const push = (type: TextType, runs: Run[]) => {
     const clean = tidy(runs);
     if (clean.length) blocks.push({ type, runs: clean });
   };
@@ -165,15 +212,12 @@ export function htmlToBlocks(root: Element): Block[] {
       else if (tag === "P" || tag === "PRE") push("p", of(child));
       else if (tag === "UL" || tag === "OL") list(child);
       else if (tag === "TABLE") {
-        // Each row on its own line, cells separated by " | ".
-        for (const tr of child.querySelectorAll("tr")) {
-          const runs: Run[] = [];
-          [...tr.children].forEach((cell, i) => {
-            if (i) runs.push({ text: " | ", marks: [] });
-            inline(cell, [], runs);
-          });
-          push("p", runs.map((r) => (r.text === "\n" ? { ...r, text: " " } : r)));
-        }
+        // A merged cell keeps the columns lined up: the cells it covers are left empty.
+        const rows = ownRows(child).map((tr) =>
+          ownCells(tr).flatMap((cell) => [cellRuns(cell), ...Array.from({ length: Math.max(0, Number(cell.getAttribute("colspan") ?? 1) - 1) }, () => [])]),
+        );
+        const kept = rows.filter((r) => r.length);
+        if (kept.some((r) => r.some((c) => c.length))) blocks.push({ type: "table", rows: evenRows(kept) });
       } else if (tag === "HR" || tag === "IMG" || tag === "BR") continue;
       else if (/^(DIV|BLOCKQUOTE|SECTION|ARTICLE|BODY|MAIN)$/.test(tag)) walk(child);
       else inlineNode(child, [], loose); // bold, links… sitting loose

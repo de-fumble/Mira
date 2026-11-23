@@ -9,7 +9,7 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { addDictation, deleteDocument, dismissIssues, refreshDocumentList, renameDocument, saveDocument } from "@/app/document-actions";
-import { applyDictation, freshDictation, previewDictation, type DictationState } from "@/lib/dictation";
+import { applyDictation, freshDictation, previewDictation, type DictationState, type Op, type TableCommand } from "@/lib/dictation";
 import {
   bulkFixes,
   countWords,
@@ -24,11 +24,24 @@ import {
   typingSeconds,
 } from "@/lib/documents";
 import type { ReviewPlace } from "@/lib/review/events";
-import { parseDoc, serializeDoc, toPlain, type Block, type Run } from "@/lib/rich-text";
+import { parseDoc, serializeDoc, toPlain, type Block, type Run, type TextBlock } from "@/lib/rich-text";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { DictationCommands } from "./DictationCommands";
 import { FormatToolbar } from "./FormatToolbar";
-import { blocksToContent, docModel, FlatLists, Highlights, replaceWithText, setHighlights, toOffset, toPos, type DocModel } from "./rich-editor";
+import {
+  blocksToContent,
+  docModel,
+  FlatLists,
+  Highlights,
+  replaceWithText,
+  runTableAction,
+  setHighlights,
+  TableExtensions,
+  toOffset,
+  toPos,
+  type DocModel,
+  type TableAction,
+} from "./rich-editor";
 import { DownloadMenu } from "../DownloadMenu";
 import { EditableTitle } from "../EditableTitle";
 import { Notice, Spinner } from "../ui";
@@ -51,6 +64,7 @@ export function DocumentEditor({
   doc,
   dictated: dictatedBefore,
   imported = null,
+  scanned = null,
   reviewPending = null,
   dictationEnabled,
 }: {
@@ -61,6 +75,8 @@ export function DocumentEditor({
   dictated: { words: number; seconds: number };
   /** Set when the document was just made from an uploaded file (what was left out of it). */
   imported?: { images: number; tables: number } | null;
+  /** Set when the document was just made from photos of pages (what Mira corrected, and the words to check). */
+  scanned?: { pages: number; corrections: number; unsure: string[] } | null;
   dictationEnabled: boolean;
 }) {
   // Saved as text with light formatting markers (lib/rich-text); the review,
@@ -75,12 +91,16 @@ export function DocumentEditor({
   const [dismissed, setDismissed] = useState<string[]>(doc.analysis?.dismissed ?? []);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [note, setNote] = useState<{ tone: "success" | "info"; text: string } | null>(() =>
-    imported ? { tone: "success", text: importedNote(imported, dictationEnabled) } : null,
+    scanned
+      ? { tone: "success", text: scannedNote(scanned, dictationEnabled) }
+      : imported
+        ? { tone: "success", text: importedNote(imported, dictationEnabled) }
+        : null,
   );
   // The note is shown once: a reload shouldn't bring it back.
   useEffect(() => {
-    if (imported) window.history.replaceState(window.history.state, "", window.location.pathname);
-  }, [imported]);
+    if (imported || scanned) window.history.replaceState(window.history.state, "", window.location.pathname);
+  }, [imported, scanned]);
   const [draft, setDraft] = useState<{ from: number; to: number } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [dictated, setDictated] = useState(dictatedBefore);
@@ -206,6 +226,7 @@ export function DocumentEditor({
       Placeholder.configure({ placeholder: dictationEnabled ? "Press Dictate and start talking — or type here." : "Start typing…" }),
       Highlights,
       FlatLists,
+      ...TableExtensions,
     ],
     content: blocksToContent(initialBlocks),
     editorProps: {
@@ -244,6 +265,11 @@ export function DocumentEditor({
   // draft range in the document is replaced with its text after each phrase.
   const spokenRef = useRef<DictationState>(freshDictation());
   const draftTextRef = useRef(""); // what's in the draft range now
+  // A table command moves the cursor, so a dictation can put words in several places:
+  // the words left behind so far, and whether that happened (then the second pass can't redo it all).
+  const earlierRef = useRef("");
+  const movedRef = useRef(false);
+  const tableNoteRef = useRef<string | null>(null); // a table command that couldn't be done (still shown at the end)
   const [caps, setCaps] = useState(false);
   // Text is selected (dictating replaces it) / this dictation is replacing a selection.
   const [selected, setSelected] = useState(false);
@@ -254,38 +280,71 @@ export function DocumentEditor({
     documentId: doc.id,
     levelRef,
     onText: (raw) => {
-      const d = draftRef.current;
+      let d = draftRef.current;
       if (!d || !editor) return;
-      const before = editor.state.doc.textBetween(0, d.from, "\n\n", "\n");
-      const { state, pause, end } = applyDictation(spokenRef.current, raw, before);
-      spokenRef.current = state;
-      setCaps(state.caps);
-      if (state.text !== draftTextRef.current) {
-        const tr = editor.state.tr;
-        const to = replaceWithText(tr, d.from, d.to, state.text);
-        // Keep a space between the dictated words and any text after them.
-        const next = tr.doc.textBetween(to, Math.min(tr.doc.resolve(to).end(), to + 1));
-        if (state.text && !/\s$/.test(state.text) && /^[\p{L}\p{N}“(]/u.test(next)) tr.insertText(" ", to);
-        // Follow the newest words down the page.
-        tr.setSelection(TextSelection.near(tr.doc.resolve(to))).scrollIntoView();
-        editor.view.dispatch(tr);
-        draftTextRef.current = state.text;
-        updateDraft({ from: d.from, to });
-        setReplacing(false); // (the selected text is gone now)
+      let ops: string | Op[] = raw;
+      for (;;) {
+        const before = editor.state.doc.textBetween(0, d.from, "\n\n", "\n");
+        const { state, pause, end, table } = applyDictation(spokenRef.current, ops, before);
+        spokenRef.current = state;
+        setCaps(state.caps);
+        if (state.text !== draftTextRef.current) {
+          const tr = editor.state.tr;
+          const to = replaceWithText(tr, d.from, d.to, state.text);
+          // Keep a space between the dictated words and any text after them.
+          const next = tr.doc.textBetween(to, Math.min(tr.doc.resolve(to).end(), to + 1));
+          if (state.text && !/\s$/.test(state.text) && /^[\p{L}\p{N}“(]/u.test(next)) tr.insertText(" ", to);
+          // Follow the newest words down the page.
+          tr.setSelection(TextSelection.near(tr.doc.resolve(to))).scrollIntoView();
+          editor.view.dispatch(tr);
+          draftTextRef.current = state.text;
+          d = { from: d.from, to };
+          updateDraft(d);
+          setReplacing(false); // (the selected text is gone now)
+        }
+        if (!table) {
+          if (end) void dictation.stop();
+          else if (pause) dictation.pause();
+          return;
+        }
+        // A table command: the words so far stay where they are, the table changes, and
+        // dictation carries on wherever the cursor is now (the first cell of a new table…).
+        movedRef.current = true;
+        earlierRef.current += ` ${state.text}`;
+        if (!runTableAction(editor, d.to, tableAction(table.cmd, table.size))) {
+          tableNoteRef.current =
+            table.cmd === "table_new"
+              ? "Mira couldn’t add a table there. Tap somewhere else in the document and try again."
+              : `“${SAID[table.cmd]}” works inside a table. Say “create a table” first, or tap in a table.`;
+          setNote({ tone: "info", text: tableNoteRef.current });
+        }
+        const caret = editor.state.selection.from;
+        d = { from: caret, to: caret };
+        updateDraft(d);
+        draftTextRef.current = "";
+        spokenRef.current = { ...freshDictation(), caps: state.caps };
+        ops = table.rest;
       }
-      if (end) void dictation.stop();
-      else if (pause) dictation.pause();
     },
     onPolished: (raw, message, seconds) => {
       const d = draftRef.current;
       const live = spokenRef.current;
+      const moved = movedRef.current;
+      const earlier = earlierRef.current;
+      const tableNote = tableNoteRef.current;
+      tableNoteRef.current = null;
       updateDraft(null);
       draftTextRef.current = "";
       spokenRef.current = freshDictation();
+      earlierRef.current = "";
+      movedRef.current = false;
       setCaps(false);
       setReplacing(false);
-      let kept = live.text; // what this dictation put in the document
-      if (raw && d && editor) {
+      let kept = `${earlier} ${live.text}`; // what this dictation put in the document
+      if (moved && !message) {
+        // The words went into more than one place (a table): the live text stays as it is.
+        setNote(tableNote ? { tone: "info", text: tableNote } : { tone: "success", text: "Done — your dictation is in the document." });
+      } else if (raw && d && editor) {
         const before = editor.state.doc.textBetween(0, d.from, "\n\n", "\n");
         const { state } = applyDictation(freshDictation(), raw, before);
         // The second pass must have caught every command the live one did
@@ -339,6 +398,9 @@ export function DocumentEditor({
     setReplacing(replace);
     draftTextRef.current = "";
     spokenRef.current = freshDictation();
+    earlierRef.current = "";
+    movedRef.current = false;
+    tableNoteRef.current = null;
     setCaps(false);
     try {
       setShowCommands(localStorage.getItem("mira.dictation.commands") !== "hidden");
@@ -539,7 +601,7 @@ export function DocumentEditor({
         </Notice>
       )}
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <section aria-label="Document" className="card relative min-h-[60vh] overflow-clip">
           <FormatToolbar editor={editor} disabled={busyDictating} />
           {editor ? <EditorContent editor={editor} /> : <StaticDoc blocks={initialBlocks} className={`doc-prose ${editorText}`} />}
@@ -701,16 +763,61 @@ export function DocumentEditor({
   );
 }
 
+/** What each table command was called, for the note when it can't be used. */
+const SAID: Record<TableCommand, string> = {
+  table_new: "create a table",
+  cell_next: "next cell",
+  cell_prev: "previous cell",
+  row_add: "new row",
+  column_add: "new column",
+  row_delete: "delete row",
+  column_delete: "delete column",
+  table_exit: "exit table",
+};
+
+function tableAction(cmd: TableCommand, size?: { rows: number; cols: number }): TableAction {
+  switch (cmd) {
+    case "table_new":
+      return { kind: "new", rows: size?.rows ?? 3, cols: size?.cols ?? 3 };
+    case "cell_next":
+      return { kind: "next" };
+    case "cell_prev":
+      return { kind: "prev" };
+    case "row_add":
+      return { kind: "row" };
+    case "column_add":
+      return { kind: "column" };
+    case "row_delete":
+      return { kind: "delete_row" };
+    case "column_delete":
+      return { kind: "delete_column" };
+    case "table_exit":
+      return { kind: "exit" };
+  }
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
 function importedNote(left: { images: number; tables: number }, dictation: boolean): string {
-  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  // (Tables come across now; `tables` is only ever set by links made before they did.)
   const dropped = [left.images && plural(left.images, "picture", "pictures"), left.tables && plural(left.tables, "table", "tables")].filter(Boolean);
   return [
     "Your document is ready to edit.",
     dictation ? "Tap where you want to add something, then press Dictate. To rewrite a part, select it first and dictate the new version." : "",
-    dropped.length ? `${dropped.join(" and ")} couldn’t come across${left.tables ? " (table rows are kept as lines of text)" : ""}.` : "",
+    dropped.length ? `${dropped.join(" and ")} couldn’t come across.` : "",
   ]
     .filter(Boolean)
     .join(" ");
+}
+
+function scannedNote(s: { pages: number; corrections: number; unsure: string[] }, dictation: boolean): string {
+  return [
+    `Mira read your ${s.pages === 1 ? "page" : `${s.pages} pages`}`,
+    s.corrections ? ` and corrected ${plural(s.corrections, "word that wasn’t", "words that weren’t")} clear.` : ".",
+    s.unsure.length ? ` Check ${s.unsure.length === 1 ? "this word" : "these words"} against the paper — Mira wasn’t sure of ${s.unsure.length === 1 ? "it" : "them"}: ${s.unsure.map((w) => `“${w}”`).join(", ")}.` : "",
+    " The AI review is checking it now.",
+    dictation ? " Tap anywhere to add to it, or select a part and dictate the new version." : "",
+  ].join("");
 }
 
 /** Saves edits now. Mira also saves on its own a moment after you stop typing; this shows where that's at. */
@@ -770,9 +877,30 @@ function StaticDoc({ blocks, className }: { blocks: Block[]; className: string }
   const out: React.ReactNode[] = [];
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i];
-    if (b.type === "ul" || b.type === "ol") {
-      const items: Block[] = [];
-      while (blocks[i]?.type === b.type) items.push(blocks[i++]);
+    if (b.type === "table") {
+      out.push(
+        <div key={i} className="tableWrapper">
+          <table>
+            <tbody>
+              {b.rows.map((row, r) => (
+                <tr key={r}>
+                  {row.map((cell, c) => {
+                    const Cell = r === 0 ? "th" : "td";
+                    return (
+                      <Cell key={c}>
+                        <p>{runs(cell)}</p>
+                      </Cell>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+    } else if (b.type === "ul" || b.type === "ol") {
+      const items: TextBlock[] = [];
+      while (blocks[i]?.type === b.type) items.push(blocks[i++] as TextBlock);
       i--;
       const List = b.type === "ul" ? "ul" : "ol";
       out.push(
