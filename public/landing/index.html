@@ -28,6 +28,7 @@
         <a href="#how">How it works</a>
         <a href="#try">Try it</a>
         <a href="#features">Features</a>
+        <a href="#developers">Developers</a>
         <a href="#privacy">Privacy</a>
       </nav>
       <div class="nav__actions"><a href="/login" class="nav__signin">Sign in</a><a href="/login?mode=signup" class="btn btn--small btn--dark">Get started</a></div>
@@ -374,6 +375,196 @@
       </div>
     </section>
 
+    <!-- ───────────── Mira API for Developers ───────────── -->
+    <section class="developers" id="developers">
+      <header class="section-head reveal">
+        <p class="eyebrow">MIRA API FOR DEVELOPERS</p>
+        <h2 class="h2">Mira API for Developers.<br /><span class="muted">Drop-in Deepgram endpoints. Pay per quota.</span></h2>
+        <p class="lede">
+          Add speech-to-text, natural voices, and audio intelligence to your own app with a branded Mira API key.
+          Same POST and GET requests as Deepgram—billed transparently per quota.
+        </p>
+      </header>
+
+      <div class="dev__grid">
+        <!-- Left: endpoints + pricing tiers -->
+        <div class="dev__info reveal">
+          <div class="dev__card">
+            <h3 class="dev__subhead">Compatible endpoints</h3>
+            <p class="dev__note">Authenticate every request with <code>Authorization: Token mira_sk_your_api_key</code>.</p>
+            <ul class="dev__endpoints">
+              <li>
+                <div class="dev__ep-main">
+                  <span class="dev__method dev__method--post">POST</span>
+                  <code>/api/v1/listen</code>
+                </div>
+                <span class="dev__ep-desc">Transcribe audio files with the same JSON output as Deepgram.</span>
+                <span class="dev__ep-cost">1 unit / min audio</span>
+              </li>
+              <li>
+                <div class="dev__ep-main">
+                  <span class="dev__method dev__method--post">POST</span>
+                  <code>/api/v1/speak</code>
+                </div>
+                <span class="dev__ep-desc">Generate natural Aura-2 speech audio (MP3 / linear16).</span>
+                <span class="dev__ep-cost">1 unit / 1k chars</span>
+              </li>
+              <li>
+                <div class="dev__ep-main">
+                  <span class="dev__method dev__method--post">POST</span>
+                  <code>/api/v1/read</code>
+                </div>
+                <span class="dev__ep-desc">Summarize, detect sentiment, or extract topics from text.</span>
+                <span class="dev__ep-cost">1 unit / 1k chars</span>
+              </li>
+              <li>
+                <div class="dev__ep-main">
+                  <span class="dev__method dev__method--get">GET</span>
+                  <code>/api/v1/models</code>
+                </div>
+                <span class="dev__ep-desc">List available speech and voice models on the engine.</span>
+                <span class="dev__ep-cost">1 unit / call</span>
+              </li>
+              <li>
+                <div class="dev__ep-main">
+                  <span class="dev__method dev__method--get">GET</span>
+                  <code>/api/v1/usage</code>
+                </div>
+                <span class="dev__ep-desc">Check your remaining quota, calls, and billing status.</span>
+                <span class="dev__ep-cost dev__ep-cost--free">Free</span>
+              </li>
+            </ul>
+          </div>
+
+          <div class="dev__tiers" role="group" aria-label="Pay-per-quota plans">
+            <button type="button" class="dev__tier is-selected" data-quota="500">
+              <span class="dev__tier-name">Starter</span>
+              <strong class="dev__tier-price">₦15,000</strong>
+              <span class="dev__tier-quota">500 quota units</span>
+            </button>
+            <button type="button" class="dev__tier" data-quota="2500">
+              <span class="dev__tier-badge">Popular</span>
+              <span class="dev__tier-name">Growth</span>
+              <strong class="dev__tier-price">₦60,000</strong>
+              <span class="dev__tier-quota">2,500 quota units</span>
+            </button>
+            <button type="button" class="dev__tier" data-quota="10000">
+              <span class="dev__tier-name">Scale</span>
+              <strong class="dev__tier-price">Custom</strong>
+              <span class="dev__tier-quota">10,000+ quota units</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Right: dark interactive terminal -->
+        <div class="dev__terminal reveal" style="--d:100ms">
+          <div class="dev__term-head">
+            <div class="dev__dots" aria-hidden="true"><i></i><i></i><i></i></div>
+            <span class="dev__term-title">Mira API · Quickstart</span>
+            <button type="button" class="dev__copy" id="devCopyBtn" aria-label="Copy code example">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M5 15V6a2 2 0 0 1 2-2h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>
+              <span>Copy</span>
+            </button>
+          </div>
+
+          <div class="dev__code-tabs" role="tablist" aria-label="API endpoint examples">
+            <button type="button" role="tab" aria-selected="true" aria-controls="dev-code-listen" id="dev-tab-listen" class="dev__code-tab" data-dev-tab="listen">POST /listen</button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="dev-code-speak" id="dev-tab-speak" class="dev__code-tab" data-dev-tab="speak" tabindex="-1">POST /speak</button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="dev-code-models" id="dev-tab-models" class="dev__code-tab" data-dev-tab="models" tabindex="-1">GET /models</button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="dev-code-usage" id="dev-tab-usage" class="dev__code-tab" data-dev-tab="usage" tabindex="-1">GET /usage</button>
+          </div>
+
+          <div class="dev__code-body">
+            <pre class="dev__pre" role="tabpanel" id="dev-code-listen" aria-labelledby="dev-tab-listen"><code data-template="curl -X POST &quot;__ORIGIN__/api/v1/listen?model=nova-3&amp;smart_format=true&quot; \
+  -H &quot;Authorization: Token mira_sk_your_api_key&quot; \
+  -H &quot;Content-Type: audio/wav&quot; \
+  --data-binary @recording.wav">curl -X POST "https://your-mira-domain/api/v1/listen?model=nova-3&amp;smart_format=true" \
+  -H "Authorization: Token mira_sk_your_api_key" \
+  -H "Content-Type: audio/wav" \
+  --data-binary @recording.wav</code></pre>
+
+            <pre class="dev__pre" role="tabpanel" id="dev-code-speak" aria-labelledby="dev-tab-speak" hidden><code data-template="curl -X POST &quot;__ORIGIN__/api/v1/speak?model=aura-2-athena-en&quot; \
+  -H &quot;Authorization: Token mira_sk_your_api_key&quot; \
+  -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;text&quot;:&quot;Hello from Mira API.&quot;}' \
+  --output speech.mp3">curl -X POST "https://your-mira-domain/api/v1/speak?model=aura-2-athena-en" \
+  -H "Authorization: Token mira_sk_your_api_key" \
+  -H "Content-Type: application/json" \
+  -d '{"text":"Hello from Mira API."}' \
+  --output speech.mp3</code></pre>
+
+            <pre class="dev__pre" role="tabpanel" id="dev-code-models" aria-labelledby="dev-tab-models" hidden><code data-template="curl &quot;__ORIGIN__/api/v1/models&quot; \
+  -H &quot;Authorization: Token mira_sk_your_api_key&quot;">curl "https://your-mira-domain/api/v1/models" \
+  -H "Authorization: Token mira_sk_your_api_key"</code></pre>
+
+            <pre class="dev__pre" role="tabpanel" id="dev-code-usage" aria-labelledby="dev-tab-usage" hidden><code data-template="curl &quot;__ORIGIN__/api/v1/usage&quot; \
+  -H &quot;Authorization: Token mira_sk_your_api_key&quot;">curl "https://your-mira-domain/api/v1/usage" \
+  -H "Authorization: Token mira_sk_your_api_key"</code></pre>
+          </div>
+
+          <div class="dev__resp">
+            <div class="dev__resp-head">
+              <span class="dev__status-pill">200 OK</span>
+              <span id="devRespMeta">X-Mira-Quota-Remaining: 499</span>
+            </div>
+            <pre class="dev__resp-pre"><code id="devRespBody">{
+  "metadata": { "duration": 42.6, "channels": 1 },
+  "results": {
+    "channels": [{
+      "alternatives": [{
+        "transcript": "Revenue grew 18% above target."
+      }]
+    }]
+  }
+}</code></pre>
+          </div>
+        </div>
+      </div>
+
+      <!-- Request a Mira API key form -->
+      <div class="dev__request reveal">
+        <div class="dev__req-copy">
+          <h3 class="h3">Request a Mira API key</h3>
+          <p>Tell us how many quota units you need and what you’re building. We’ll review your request, confirm pricing, and issue your branded <code>mira_sk_…</code> key.</p>
+        </div>
+
+        <form id="devRequestForm" class="dev__form" novalidate>
+          <div class="dev__form-grid">
+            <div class="dev__field">
+              <label for="devName">Your name</label>
+              <input id="devName" name="name" type="text" required minlength="2" maxlength="100" placeholder="Adaeze Okafor" />
+            </div>
+            <div class="dev__field">
+              <label for="devEmail">Work email</label>
+              <input id="devEmail" name="email" type="email" required maxlength="160" placeholder="you@company.com" />
+            </div>
+            <div class="dev__field">
+              <label for="devCompany">Company <span class="dev__opt">(optional)</span></label>
+              <input id="devCompany" name="company" type="text" maxlength="100" placeholder="Acme Voice Labs" />
+            </div>
+            <div class="dev__field">
+              <label for="devQuota">Quota pack</label>
+              <select id="devQuota" name="requested_quota">
+                <option value="500">Starter — 500 units (₦15,000)</option>
+                <option value="2500">Growth — 2,500 units (₦60,000)</option>
+                <option value="10000">Scale — 10,000 units (Custom)</option>
+                <option value="25000">Enterprise — 25,000+ units (Custom)</option>
+              </select>
+            </div>
+            <div class="dev__field dev__field--full">
+              <label for="devUseCase">What are you building? <span class="dev__opt">(optional)</span></label>
+              <textarea id="devUseCase" name="use_case" rows="2" maxlength="500" placeholder="Voice notes app, call center transcription, audio IVR…"></textarea>
+            </div>
+          </div>
+
+          <div class="dev__form-actions">
+            <button type="submit" class="btn btn--dark" id="devSubmitBtn">Request API key</button>
+            <p id="devRequestMsg" class="dev__msg" role="status" aria-live="polite"></p>
+          </div>
+        </form>
+      </div>
+    </section>
+
     <!-- ───────────── Privacy (dark) ───────────── -->
     <section class="privacy dark" id="privacy">
       <div class="privacy__inner">
@@ -422,7 +613,7 @@
         <p>Say it. Mira types it.</p>
       </div>
       <nav class="footer__cols" aria-label="Footer">
-        <div><h4>Mira</h4><a href="#how">How it works</a><a href="#features">Features</a><a href="#try">Try it</a></div>
+        <div><h4>Mira</h4><a href="#how">How it works</a><a href="#features">Features</a><a href="#developers">Developers</a><a href="#try">Try it</a></div>
         <div><h4>Trust</h4><a href="#privacy">Privacy</a><a href="#privacy">Safety</a><a href="#privacy">Accessibility</a></div>
         <div><h4>Connect</h4><a href="/login?mode=signup">Get started</a><a href="/login">Sign in</a><a href="/documents">Documents</a></div>
       </nav>

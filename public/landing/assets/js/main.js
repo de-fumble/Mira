@@ -492,8 +492,8 @@
   }
 
   /* ---------- Moments tabs ---------- */
-  const tabs = $$('[role="tab"]');
-  const panels = $$('[role="tabpanel"]');
+  const tabs = $$('.moments [role="tab"]');
+  const panels = $$('.moments [role="tabpanel"]');
   const activate = (idx, focus = false) => {
     tabs.forEach((t, i) => {
       const on = i === idx;
@@ -512,6 +512,151 @@
       if (e.key === "End") activate(tabs.length - 1, true);
     });
   });
+
+  /* ---------- Mira API for Developers ---------- */
+  const devSection = $("#developers");
+  if (devSection) {
+    const apiOrigin = window.location.protocol.startsWith("http") ? window.location.origin : "https://your-mira-domain";
+    $$("code[data-template]", devSection).forEach((el) => {
+      el.textContent = el.dataset.template.replaceAll("__ORIGIN__", apiOrigin);
+    });
+
+    const devTabs = $$(".dev__code-tab", devSection);
+    const devPanels = $$('.dev__pre[role="tabpanel"]', devSection);
+    const devRespMeta = $("#devRespMeta");
+    const devRespBody = $("#devRespBody");
+    const DEV_RESPONSES = {
+      listen: {
+        meta: "X-Mira-Quota-Remaining: 499 · 1 unit charged",
+        body: `{\n  "metadata": { "duration": 42.6, "channels": 1 },\n  "results": {\n    "channels": [{\n      "alternatives": [{\n        "transcript": "Revenue grew 18% above target."\n      }]\n    }]\n  }\n}`,
+      },
+      speak: {
+        meta: "Content-Type: audio/mpeg · 1 unit charged",
+        body: `<binary MP3 audio stream — Aura-2 Athena voice>`,
+      },
+      models: {
+        meta: "X-Mira-Quota-Remaining: 498 · 1 unit charged",
+        body: `{\n  "stt": [{ "name": "nova-3", "languages": ["en"] }],\n  "tts": [{ "name": "aura-2-athena-en", "architecture": "aura-2" }]\n}`,
+      },
+      usage: {
+        meta: "X-Mira-Units-Charged: 0 · Free lookup",
+        body: `{\n  "key_prefix": "mira_sk_a1b2c3d4…",\n  "status": "active",\n  "quota": { "limit": 500, "used": 1, "remaining": 499 },\n  "billing": { "amount": 15000, "currency": "NGN", "payment_status": "paid" }\n}`,
+      },
+    };
+
+    const setDevTab = (idx, focus = false) => {
+      devTabs.forEach((t, i) => {
+        const on = i === idx;
+        t.setAttribute("aria-selected", String(on));
+        t.tabIndex = on ? 0 : -1;
+        if (devPanels[i]) devPanels[i].hidden = !on;
+      });
+      const id = devTabs[idx]?.dataset.devTab;
+      const sample = DEV_RESPONSES[id];
+      if (sample && devRespMeta && devRespBody) {
+        devRespMeta.textContent = sample.meta;
+        devRespBody.textContent = sample.body;
+      }
+      if (focus) devTabs[idx]?.focus();
+    };
+
+    devTabs.forEach((t, i) => {
+      t.addEventListener("click", () => setDevTab(i));
+      t.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowRight") setDevTab((i + 1) % devTabs.length, true);
+        if (e.key === "ArrowLeft") setDevTab((i - 1 + devTabs.length) % devTabs.length, true);
+      });
+    });
+
+    const copyBtn = $("#devCopyBtn");
+    if (copyBtn) {
+      const label = copyBtn.querySelector("span");
+      copyBtn.addEventListener("click", async () => {
+        const activePanel = devPanels.find((p) => !p.hidden);
+        const code = activePanel?.querySelector("code")?.textContent ?? "";
+        if (!code) return;
+        try {
+          await navigator.clipboard.writeText(code);
+          copyBtn.classList.add("is-copied");
+          if (label) label.textContent = "Copied";
+          setTimeout(() => {
+            copyBtn.classList.remove("is-copied");
+            if (label) label.textContent = "Copy";
+          }, 2000);
+        } catch { /* noop */ }
+      });
+    }
+
+    const tierBtns = $$(".dev__tier", devSection);
+    const quotaSelect = $("#devQuota");
+    tierBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        tierBtns.forEach((b) => b.classList.toggle("is-selected", b === btn));
+        if (quotaSelect && btn.dataset.quota) quotaSelect.value = btn.dataset.quota;
+        $("#devName")?.focus({ preventScroll: false });
+      });
+    });
+    quotaSelect?.addEventListener("change", () => {
+      tierBtns.forEach((b) => b.classList.toggle("is-selected", b.dataset.quota === quotaSelect.value));
+    });
+
+    const devForm = $("#devRequestForm");
+    const devMsg = $("#devRequestMsg");
+    const devSubmit = $("#devSubmitBtn");
+    if (devForm && devMsg && devSubmit) {
+      devForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const name = devForm.name.value.trim();
+        const email = devForm.email.value.trim();
+        const company = devForm.company.value.trim();
+        const use_case = devForm.use_case.value.trim();
+        const requested_quota = Number(devForm.requested_quota.value) || 500;
+
+        if (name.length < 2) {
+          devMsg.className = "dev__msg is-err";
+          devMsg.textContent = "Please enter your name.";
+          devForm.name.focus();
+          return;
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          devMsg.className = "dev__msg is-err";
+          devMsg.textContent = "Please enter a valid email address.";
+          devForm.email.focus();
+          return;
+        }
+
+        devSubmit.disabled = true;
+        const origLabel = devSubmit.textContent;
+        devSubmit.textContent = "Sending…";
+        devMsg.className = "dev__msg";
+        devMsg.textContent = "";
+
+        try {
+          const res = await fetch("/api/developer/request", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name, email, company, use_case, requested_quota }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            devMsg.className = "dev__msg is-err";
+            devMsg.textContent = data.error || "Couldn’t submit your request. Please try again.";
+          } else {
+            devMsg.className = "dev__msg is-ok";
+            devMsg.textContent = data.message || "Request received. We’ll be in touch with your Mira API key shortly.";
+            devForm.reset();
+            tierBtns.forEach((b, i) => b.classList.toggle("is-selected", i === 0));
+          }
+        } catch {
+          devMsg.className = "dev__msg is-err";
+          devMsg.textContent = "Network error. Please try again in a moment.";
+        } finally {
+          devSubmit.disabled = false;
+          devSubmit.textContent = origLabel;
+        }
+      });
+    }
+  }
 
   /* ---------- Waitlist ---------- */
   const form = $("#waitlistForm");

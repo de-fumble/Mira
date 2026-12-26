@@ -11,6 +11,13 @@ import { supabasePublishableKey, supabaseUrl } from "./env";
  * outgoing response (so the browser stores them).
  */
 export async function updateSession(request: NextRequest) {
+  const path = request.nextUrl.pathname;
+  // External developer API calls authenticate with Mira API keys (not session
+  // cookies), and landing-page access requests are public.
+  if (path.startsWith("/api/v1") || path.startsWith("/api/developer")) {
+    return NextResponse.next({ request });
+  }
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(supabaseUrl, supabasePublishableKey, {
@@ -39,7 +46,6 @@ export async function updateSession(request: NextRequest) {
   // triggers the refresh. getClaims() verifies the token's signature.
   const { data } = await supabase.auth.getClaims();
 
-  const path = request.nextUrl.pathname;
   const claims = data?.claims;
 
   // Maintenance mode (switched on from /admin/features): everyone except

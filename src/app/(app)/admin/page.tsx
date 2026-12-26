@@ -9,6 +9,7 @@ import {
   Database,
   ExternalLink,
   HardDrive,
+  KeyRound,
   Mic,
   Minus,
   Sparkles,
@@ -22,6 +23,8 @@ import { Notice } from "@/components/ui";
 import { requireAdmin } from "@/lib/admin";
 import { getClaudeStatus, getDeepgramStatus, getGeminiStatus, getSubscriptionStats, getUsageStats, type Service, type SubscriptionStats, type UsageStats } from "@/lib/admin-stats";
 import { formatNaira } from "@/lib/billing-rules";
+import { getDeveloperApiOverviewSnippet, type DeveloperApiOverviewSnippet } from "@/lib/developer-api";
+import { formatApiPrice } from "@/lib/developer-api-format";
 import { FEATURES, getFeatureRows } from "@/lib/features";
 import { getRecentReviewFailures } from "@/lib/review-stats";
 import { formatShortDate, formatTime, getClock, type Clock as ClockT } from "@/lib/time";
@@ -38,13 +41,14 @@ export default function AdminOverviewPage() {
 async function Overview() {
   await requireAdmin();
   const clock = await getClock();
-  const [deepgram, claude, gemini, usage, settings, subs, reviewFailures] = await Promise.all([
+  const [deepgram, claude, gemini, usage, settings, subs, devApi, reviewFailures] = await Promise.all([
     getDeepgramStatus(),
     getClaudeStatus(),
     getGeminiStatus(),
     getUsageStats(clock),
     getFeatureRows(),
     getSubscriptionStats(),
+    getDeveloperApiOverviewSnippet(),
     getRecentReviewFailures(),
   ]);
 
@@ -170,6 +174,8 @@ async function Overview() {
       </ul>
 
       <Subscriptions subs={subs} billingOn={settings.features.billing} />
+
+      <DeveloperApiCard api={devApi} enabled={settings.features.developer_api} locale={clock.locale} />
 
       <div className="grid gap-5 lg:grid-cols-3">
         {/* Chart */}
@@ -332,6 +338,67 @@ function Subscriptions({ subs, billingOn }: { subs: SubscriptionStats; billingOn
               </div>
             ))}
           </dl>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function DeveloperApiCard({ api, enabled, locale }: { api: DeveloperApiOverviewSnippet; enabled: boolean; locale: string }) {
+  const revParts: string[] = [];
+  if (api.paidNgn > 0 || api.paidUsd === 0) revParts.push(formatApiPrice(api.paidNgn, "NGN", locale));
+  if (api.paidUsd > 0) revParts.push(formatApiPrice(api.paidUsd, "USD", locale));
+
+  return (
+    <section aria-labelledby="dev-api-summary" className="card animate-fade-up overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-6 pb-0">
+        <h2 id="dev-api-summary" className="flex items-center gap-2 text-[15px] font-semibold text-ink-2">
+          <KeyRound aria-hidden className="h-4 w-4" />
+          Developer API
+        </h2>
+        <div className="flex items-center gap-2">
+          {api.pendingRequests > 0 && (
+            <span className="inline-flex h-7 items-center rounded-full bg-warn-soft px-2.5 text-[12px] font-semibold text-warn">
+              {api.pendingRequests} pending {api.pendingRequests === 1 ? "request" : "requests"}
+            </span>
+          )}
+          <span className={`chip ${enabled ? "" : "text-ink-3"}`}>{enabled ? "API on" : "API off"}</span>
+        </div>
+      </div>
+      {api.missing ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 p-6">
+          <p className="text-[14px] text-ink-3">
+            Run <code className="rounded bg-sunken px-1">supabase/migrations/0009_developer_api.sql</code> in Supabase to manage Mira API keys and quotas.
+          </p>
+          <Link href="/admin/api" className="text-[14px] font-medium text-accent hover:underline">
+            Open Developer API →
+          </Link>
+        </div>
+      ) : (
+        <div className="grid gap-5 p-6 md:grid-cols-[240px_1fr] md:items-center">
+          <div>
+            <p className="text-[34px] font-semibold leading-none tracking-[-0.04em] tabular-nums">{revParts.join(" + ")}</p>
+            <p className="mt-2 text-[14px] text-ink-3">paid Mira API revenue</p>
+          </div>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <dl className="grid flex-1 grid-cols-3 gap-3">
+              <div className="rounded-2xl bg-sunken/70 px-4 py-3">
+                <dt className="text-[13px] text-ink-3">Active keys</dt>
+                <dd className="mt-0.5 text-[22px] font-semibold tabular-nums">{api.activeKeys}</dd>
+              </div>
+              <div className="rounded-2xl bg-sunken/70 px-4 py-3">
+                <dt className="text-[13px] text-ink-3">Total keys</dt>
+                <dd className="mt-0.5 text-[22px] font-semibold tabular-nums">{api.totalKeys}</dd>
+              </div>
+              <div className="rounded-2xl bg-sunken/70 px-4 py-3">
+                <dt className="text-[13px] text-ink-3">API calls</dt>
+                <dd className="mt-0.5 text-[22px] font-semibold tabular-nums">{api.requestsTotal.toLocaleString(locale)}</dd>
+              </div>
+            </dl>
+            <Link href="/admin/api" className="btn btn-sm btn-secondary shrink-0">
+              Manage API keys
+            </Link>
+          </div>
         </div>
       )}
     </section>

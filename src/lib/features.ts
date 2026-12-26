@@ -36,6 +36,12 @@ export const FEATURES = [
     default: false, // off until the subscriptions table exists
   },
   {
+    key: "developer_api",
+    label: "Developer API",
+    description: "External developers can call Mira’s Deepgram-compatible API endpoints using their Mira API keys.",
+    default: true,
+  },
+  {
     key: "maintenance",
     label: "Maintenance mode",
     description: "Everyone except admins sees a “Back soon” screen instead of the app.",

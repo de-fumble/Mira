@@ -8,6 +8,7 @@ import { Spinner } from "../ui";
 
 const TABS: { href: string; label: string; short?: string }[] = [
   { href: "/admin", label: "Overview" },
+  { href: "/admin/api", label: "Developer API", short: "API" },
   { href: "/admin/correction", label: "Correction engine", short: "Engine" },
   { href: "/admin/features", label: "Features" },
 ];
