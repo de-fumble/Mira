@@ -50,7 +50,7 @@ export default function ApiDocsPage() {
             <Link href="/#developers" className="text-[14px] font-medium text-ink-2 hover:text-ink max-sm:hidden">
               Pricing
             </Link>
-            <Link href="/#developers" className="btn btn-sm btn-secondary">
+            <Link href="/settings#api" className="btn btn-sm btn-secondary">
               Request API key
             </Link>
             <Link href="/login" className="text-[14px] font-medium text-ink-2 hover:text-ink max-sm:hidden">
@@ -117,9 +117,9 @@ export default function ApiDocsPage() {
                 <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-ink text-[13px] font-semibold text-white">
                   1
                 </span>
-                <h3 className="mt-3 text-[16px] font-semibold">Request a quota pack</h3>
+                <h3 className="mt-3 text-[16px] font-semibold">Sign in &amp; request a pack</h3>
                 <p className="mt-1.5 text-[14px] text-ink-3">
-                  Submit the form on the landing page with your email, preferred quota pack, and use case.
+                  Sign in to Mira and open <strong>Settings → Developer API</strong> to request a quota pack tied to your account.
                 </p>
               </li>
               <li className="card p-5">
@@ -360,7 +360,7 @@ export default function ApiDocsPage() {
               </li>
             </ul>
             <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Link href="/#developers" className="btn btn-md btn-primary">
+              <Link href="/settings#api" className="btn btn-md btn-primary">
                 Request a Mira API key
               </Link>
               <Link href="/" className="btn btn-md btn-ghost">

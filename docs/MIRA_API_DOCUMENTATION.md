@@ -16,9 +16,9 @@ Welcome to the **Mira API for Developers**. Mira gives your applications speech-
 ## 2. How API Keys Are Issued & Managed
 
 ### How developers get a key
-1. **Request access:** Developers submit the **Request a Mira API key** form on the Mira landing page (`/#developers`), choosing a quota pack and describing their use case.
+1. **Sign in & request access:** Developers must be signed in to a Mira account. Open **Settings → Developer API** (`/settings#api`), choose a quota pack, and submit a request (your keys and request status stay visible in Settings anytime).
 2. **Admin review & issuing:** In the Mira Admin Dashboard (`/admin/api`), the admin reviews pending requests and clicks **Approve & issue key** (or issues a key directly with **Issue Mira API key**).
-3. **One-time secret delivery:** Mira generates a unique `mira_sk_…` key, stores **only its SHA-256 hash** and a masked prefix (`mira_sk_a1b2c3d4…`) in the database, and displays the full key once for secure handoff.
+3. **One-time secret delivery:** Mira generates a unique `mira_sk_…` key, stores **only its SHA-256 hash** and a masked prefix (`mira_sk_a1b2c3d4…`) in the database, and displays the full key once for secure handoff. Developers can also rotate their own active key anytime under **Settings → Developer API**.
 
 ### Key lifecycle & statuses
 | Status | Behaviour |

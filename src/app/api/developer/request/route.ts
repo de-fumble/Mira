@@ -1,24 +1,24 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { getViewer } from "@/lib/admin";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const WINDOW_MS = 15 * 60_000;
-const MAX_PER_IP = 5;
+const MAX_PER_USER = 5;
 const hits = new Map<string, number[]>();
 
-function allowRequest(ip: string): boolean {
+function allowRequest(userId: string): boolean {
   const now = Date.now();
-  const recent = (hits.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
-  if (recent.length >= MAX_PER_IP) return false;
+  const recent = (hits.get(userId) ?? []).filter((t) => now - t < WINDOW_MS);
+  if (recent.length >= MAX_PER_USER) return false;
   recent.push(now);
   if (hits.size > 10_000) hits.clear();
-  hits.set(ip, recent);
+  hits.set(userId, recent);
   return true;
 }
 
 const requestSchema = z.object({
-  name: z.string().trim().min(2, "Please enter your name.").max(100, "Name is too long."),
-  email: z.string().trim().email("Please enter a valid email address.").max(160),
+  name: z.string().trim().max(100, "Name is too long.").optional().default(""),
   company: z.string().trim().max(100, "Company name is too long.").optional().default(""),
   use_case: z.string().trim().max(500, "Use case must be 500 characters or less.").optional().default(""),
   requested_quota: z.coerce.number().int().min(100, "Minimum quota is 100 units.").max(1_000_000).default(500),
@@ -26,18 +26,24 @@ const requestSchema = z.object({
 
 /**
  * POST /api/developer/request
- * Public endpoint used by the landing page "Mira API for Developers" section
- * so developers can request a Mira API key and preferred quota pack.
+ * Authenticated endpoint so signed-in users can request a Mira API key tied
+ * to their account email (visible anytime under Settings → Developer API).
  */
 export async function POST(request: Request) {
-  const visitor =
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    request.headers.get("x-real-ip") ||
-    "local";
-
-  if (!allowRequest(visitor)) {
+  const viewer = await getViewer();
+  if (!viewer.id || !viewer.email) {
     return NextResponse.json(
-      { error: "Too many requests from this network. Please wait a few minutes and try again." },
+      {
+        error: "Please sign in to request a Mira API key.",
+        loginUrl: "/login?next=%2Fsettings%23api",
+      },
+      { status: 401 },
+    );
+  }
+
+  if (!allowRequest(viewer.id)) {
+    return NextResponse.json(
+      { error: "Too many requests right now. Please wait a few minutes and try again." },
       { status: 429, headers: { "Retry-After": "900" } },
     );
   }
@@ -55,10 +61,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: firstIssue }, { status: 400 });
   }
 
-  const { name, email, company, use_case, requested_quota } = parsed.data;
+  const email = viewer.email.toLowerCase();
+  const fallbackName = viewer.username || email.split("@")[0] || "Mira Developer";
+  const name = parsed.data.name.trim() || fallbackName;
+  const { company, use_case, requested_quota } = parsed.data;
+
   const { error } = await createAdminClient().from("api_access_requests").insert({
     name,
-    email: email.toLowerCase(),
+    email,
     company: company || null,
     use_case: use_case || null,
     requested_quota,
@@ -79,7 +89,7 @@ export async function POST(request: Request) {
   return NextResponse.json(
     {
       ok: true,
-      message: "Request received. We’ll review your quota and send your Mira API key shortly.",
+      message: "Request submitted. Track it and view your Mira API key in Settings → Developer API.",
     },
     { status: 201 },
   );

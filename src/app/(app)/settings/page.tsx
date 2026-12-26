@@ -1,36 +1,48 @@
-import { AudioLines, CalendarDays, Clock, KeyRound, Mail, ShieldAlert, UserRound } from "lucide-react";
+import { AudioLines, CalendarDays, Clock, Code2, KeyRound, Mail, ShieldAlert, UserRound } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
+import { DeveloperApiSection } from "@/components/settings/DeveloperApiSection";
 import { DeleteAccount, PasswordForm, UsernameForm } from "@/components/settings/SettingsForms";
 import { getViewer } from "@/lib/admin";
+import { getUserDeveloperApi } from "@/lib/developer-api";
+import { getFeatures } from "@/lib/features";
 import { createClient } from "@/lib/supabase/server";
 import { getClock } from "@/lib/time";
 import { formatDuration } from "@/lib/transcript";
 
 export const metadata: Metadata = { title: "Settings" };
 
-export default function SettingsPage() {
+export default function SettingsPage({ searchParams }: PageProps<"/settings">) {
   return (
     <div className="mx-auto max-w-3xl">
       <div className="mb-7 sm:mb-10">
         <h1 className="text-[34px] font-semibold leading-tight tracking-[-0.03em] sm:text-[40px]">Settings</h1>
-        <p className="mt-1 text-[16px] text-ink-3">Your profile, password and account.</p>
+        <p className="mt-1 text-[16px] text-ink-3">Your profile, password, developer API and account.</p>
       </div>
       <Suspense fallback={<SettingsSkeleton />}>
-        <SettingsContent />
+        <SettingsContent searchParams={searchParams} />
       </Suspense>
     </div>
   );
 }
 
-async function SettingsContent() {
-  const [viewer, supabase, clock] = await Promise.all([getViewer(), createClient(), getClock()]);
+async function SettingsContent({ searchParams }: { searchParams: PageProps<"/settings">["searchParams"] }) {
+  const [viewer, supabase, clock, params, features] = await Promise.all([
+    getViewer(),
+    createClient(),
+    getClock(),
+    searchParams,
+    getFeatures(),
+  ]);
   const [{ data: userData }, { data: rows }] = await Promise.all([
     supabase.auth.getUser(),
     supabase.from("meetings").select("duration_seconds").returns<{ duration_seconds: number | null }[]>(),
   ]);
   const user = userData.user;
   const email = viewer.email ?? user?.email ?? "";
+  const devApi = await getUserDeveloperApi(email);
+  const rawQuota = Number(Array.isArray(params.quota) ? params.quota[0] : params.quota);
+  const defaultQuota = Number.isFinite(rawQuota) && rawQuota >= 100 ? Math.round(rawQuota) : 500;
   const meetings = rows?.length ?? 0;
   const seconds = (rows ?? []).reduce((sum, r) => sum + (r.duration_seconds ?? 0), 0);
   const date = (iso?: string | null) =>
@@ -75,6 +87,20 @@ async function SettingsContent() {
 
       <Section id="password" Icon={KeyRound} title="Password" text="Enter your current password, then pick a new one.">
         <PasswordForm email={email} />
+      </Section>
+
+      <Section id="api" Icon={Code2} title="Developer API" text="Request Mira API keys, check your quota, and manage your developer access.">
+        <DeveloperApiSection
+          email={email}
+          defaultName={viewer.username ?? ""}
+          defaultQuota={defaultQuota}
+          missing={devApi.missing}
+          apiEnabled={features.developer_api}
+          keys={devApi.keys}
+          requests={devApi.requests}
+          recentLogs={devApi.recentLogs}
+          locale={clock.locale}
+        />
       </Section>
 
       <Section id="delete" Icon={ShieldAlert} title="Delete account" text="Permanently remove your account and everything in it." danger>

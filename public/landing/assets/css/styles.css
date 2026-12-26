@@ -1103,6 +1103,41 @@ input[type="range"]::-moz-range-thumb {
   align-items: center;
   gap: 16px;
 }
+.dev__cta-box {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  background: var(--bg-alt);
+  border-radius: var(--radius-lg);
+  padding: clamp(20px, 3vw, 28px);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.dev__cta-pack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dev__cta-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.dev__cta-pack strong {
+  font-size: 20px;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.dev__cta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.dev__cta-note {
+  font-size: 14px;
+  color: var(--ink-3);
+}
 .dev__msg { font-size: 15px; font-weight: 600; min-height: 22px; }
 .dev__msg.is-ok { color: #1f6b4a; }
 .dev__msg.is-err { color: #b42318; }

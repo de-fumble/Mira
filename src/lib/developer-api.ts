@@ -441,3 +441,55 @@ export async function getDeveloperApiOverviewSnippet(): Promise<DeveloperApiOver
     requestsTotal,
   };
 }
+
+export type UserDeveloperApiData = {
+  missing: boolean;
+  keys: ApiKeyRecord[];
+  requests: ApiAccessRequestRecord[];
+  recentLogs: ApiUsageLogRecord[];
+};
+
+/** Loads the signed-in user's own Mira API keys, requests, and latest calls. */
+export async function getUserDeveloperApi(email: string): Promise<UserDeveloperApiData> {
+  const cleanEmail = email.trim();
+  if (!cleanEmail) return { missing: false, keys: [], requests: [], recentLogs: [] };
+
+  const admin = createAdminClient();
+  const [keysRes, reqRes] = await Promise.all([
+    admin.from("api_keys").select(KEY_COLUMNS).ilike("owner_email", cleanEmail).order("created_at", { ascending: false }),
+    admin.from("api_access_requests").select("*").ilike("email", cleanEmail).order("created_at", { ascending: false }).limit(20),
+  ]);
+
+  if (
+    (keysRes.error && isMissingTableError(keysRes.error.message)) ||
+    (reqRes.error && isMissingTableError(reqRes.error.message))
+  ) {
+    return { missing: true, keys: [], requests: [], recentLogs: [] };
+  }
+
+  const keys = (keysRes.data ?? []).map((row) => normalizeKeyRow(row as unknown as Record<string, unknown>));
+  const requests = ((reqRes.data ?? []) as ApiAccessRequestRecord[]).map((r) => ({
+    ...r,
+    requested_quota: Number(r.requested_quota ?? 500),
+  }));
+
+  let recentLogs: ApiUsageLogRecord[] = [];
+  if (keys.length > 0) {
+    const { data: logData } = await admin
+      .from("api_usage_logs")
+      .select("*")
+      .in("api_key_id", keys.map((k) => k.id))
+      .order("created_at", { ascending: false })
+      .limit(10);
+
+    recentLogs = ((logData ?? []) as ApiUsageLogRecord[]).map((log) => ({
+      ...log,
+      quota_units: Number(log.quota_units ?? 0),
+      audio_seconds: Number(log.audio_seconds ?? 0),
+      characters_count: Number(log.characters_count ?? 0),
+      latency_ms: Number(log.latency_ms ?? 0),
+    }));
+  }
+
+  return { missing: false, keys, requests, recentLogs };
+}

@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isAdminUser } from "../admin-emails";
 import { hasAccess, isBillingExempt, type SubStatus } from "../billing-rules";
+import { safeNext } from "../safe-next";
 import { supabasePublishableKey, supabaseUrl } from "./env";
 
 /**
@@ -13,10 +14,9 @@ import { supabasePublishableKey, supabaseUrl } from "./env";
 export async function updateSession(request: NextRequest) {
   const path = request.nextUrl.pathname;
   // External developer API calls authenticate with Mira API keys (not session
-  // cookies); landing-page access requests and API documentation are public.
+  // cookies), and API documentation is public.
   if (
     path.startsWith("/api/v1") ||
-    path.startsWith("/api/developer") ||
     path === "/docs" ||
     path.startsWith("/docs/")
   ) {
@@ -85,11 +85,15 @@ export async function updateSession(request: NextRequest) {
   // themselves, and the sign-in / email-confirmation pages must stay open.
   const isPublic = path.startsWith("/login") || path.startsWith("/auth") || path.startsWith("/api");
   if (!claims && !isPublic) {
-    return redirectKeepingCookies(response, new URL("/login", request.url));
+    const loginUrl = new URL("/login", request.url);
+    if (path !== "/") {
+      loginUrl.searchParams.set("next", `${path}${request.nextUrl.search}`);
+    }
+    return redirectKeepingCookies(response, loginUrl);
   }
   // Already signed in → skip the sign-in page.
   if (claims && path === "/login") {
-    return redirectKeepingCookies(response, new URL("/", request.url));
+    return redirectKeepingCookies(response, new URL(safeNext(request.nextUrl.searchParams.get("next")), request.url));
   }
 
   // Subscriptions (switched on from /admin/features): no free trial or paid

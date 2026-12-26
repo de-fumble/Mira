@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Logo, LogoMark } from "@/components/Logo";
 import { getFeatures } from "@/lib/features";
+import { safeNext } from "@/lib/safe-next";
 import { LinkError, LoginForm } from "./LoginForm";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -15,8 +16,8 @@ const features = [
 ];
 
 async function LoginWithSettings({ searchParams }: { searchParams: PageProps<"/login">["searchParams"] }) {
-  const [{ signups }, { mode }] = await Promise.all([getFeatures(), searchParams]);
-  return <LoginForm signupsEnabled={signups} initialMode={mode === "signup" ? "up" : "in"} />;
+  const [{ signups }, { mode, next }] = await Promise.all([getFeatures(), searchParams]);
+  return <LoginForm signupsEnabled={signups} initialMode={mode === "signup" ? "up" : "in"} next={safeNext(next)} />;
 }
 
 export default function LoginPage({ searchParams }: PageProps<"/login">) {

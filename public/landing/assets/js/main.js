@@ -633,74 +633,27 @@
     }
 
     const tierBtns = $$(".dev__tier", devSection);
-    const quotaSelect = $("#devQuota");
+    const selectedPack = $("#devSelectedPack");
+    const requestCta = $("#devRequestCta");
+    const signupCta = $("#devSignupCta");
+    const PACK_LABELS = {
+      "500": "Starter — 500 units (₦15,000)",
+      "2500": "Growth — 2,500 units (₦60,000)",
+      "10000": "Scale — 10,000+ units (Custom)",
+    };
+    const selectPack = (quota) => {
+      const next = encodeURIComponent(`/settings?quota=${quota}#api`);
+      if (selectedPack) selectedPack.textContent = PACK_LABELS[quota] || `${quota} units`;
+      if (requestCta) requestCta.href = `/login?next=${next}`;
+      if (signupCta) signupCta.href = `/login?mode=signup&next=${next}`;
+    };
     tierBtns.forEach((btn) => {
       btn.addEventListener("click", () => {
         tierBtns.forEach((b) => b.classList.toggle("is-selected", b === btn));
-        if (quotaSelect && btn.dataset.quota) quotaSelect.value = btn.dataset.quota;
-        $("#devName")?.focus({ preventScroll: false });
+        if (btn.dataset.quota) selectPack(btn.dataset.quota);
+        requestCta?.focus({ preventScroll: false });
       });
     });
-    quotaSelect?.addEventListener("change", () => {
-      tierBtns.forEach((b) => b.classList.toggle("is-selected", b.dataset.quota === quotaSelect.value));
-    });
-
-    const devForm = $("#devRequestForm");
-    const devMsg = $("#devRequestMsg");
-    const devSubmit = $("#devSubmitBtn");
-    if (devForm && devMsg && devSubmit) {
-      devForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const name = devForm.name.value.trim();
-        const email = devForm.email.value.trim();
-        const company = devForm.company.value.trim();
-        const use_case = devForm.use_case.value.trim();
-        const requested_quota = Number(devForm.requested_quota.value) || 500;
-
-        if (name.length < 2) {
-          devMsg.className = "dev__msg is-err";
-          devMsg.textContent = "Please enter your name.";
-          devForm.name.focus();
-          return;
-        }
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-          devMsg.className = "dev__msg is-err";
-          devMsg.textContent = "Please enter a valid email address.";
-          devForm.email.focus();
-          return;
-        }
-
-        devSubmit.disabled = true;
-        const origLabel = devSubmit.textContent;
-        devSubmit.textContent = "Sending…";
-        devMsg.className = "dev__msg";
-        devMsg.textContent = "";
-
-        try {
-          const res = await fetch("/api/developer/request", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name, email, company, use_case, requested_quota }),
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) {
-            devMsg.className = "dev__msg is-err";
-            devMsg.textContent = data.error || "Couldn’t submit your request. Please try again.";
-          } else {
-            devMsg.className = "dev__msg is-ok";
-            devMsg.textContent = data.message || "Request received. We’ll be in touch with your Mira API key shortly.";
-            devForm.reset();
-            tierBtns.forEach((b, i) => b.classList.toggle("is-selected", i === 0));
-          }
-        } catch {
-          devMsg.className = "dev__msg is-err";
-          devMsg.textContent = "Network error. Please try again in a moment.";
-        } finally {
-          devSubmit.disabled = false;
-          devSubmit.textContent = origLabel;
-        }
-      });
-    }
   }
 
   /* ---------- Waitlist ---------- */

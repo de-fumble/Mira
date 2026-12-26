@@ -6,7 +6,15 @@ import { useActionState, useState } from "react";
 import { Notice, Spinner } from "@/components/ui";
 import { signIn, signUp, type AuthState } from "./actions";
 
-export function LoginForm({ signupsEnabled = true, initialMode = "in" }: { signupsEnabled?: boolean; initialMode?: "in" | "up" }) {
+export function LoginForm({
+  signupsEnabled = true,
+  initialMode = "in",
+  next = "/",
+}: {
+  signupsEnabled?: boolean;
+  initialMode?: "in" | "up";
+  next?: string;
+}) {
   const [chosenMode, setMode] = useState<"in" | "up">(initialMode);
   const mode = signupsEnabled ? chosenMode : "in";
   const [showPassword, setShowPassword] = useState(false);
@@ -46,6 +54,7 @@ export function LoginForm({ signupsEnabled = true, initialMode = "in" }: { signu
       </div>
 
       <form key={mode} action={mode === "in" ? signInAction : signUpAction} className="flex animate-fade-in flex-col gap-4">
+        <input type="hidden" name="next" value={next} />
         <label className="flex flex-col gap-1.5">
           <span className="label">Email</span>
           <input
