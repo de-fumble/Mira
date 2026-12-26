@@ -42,6 +42,12 @@ export const FEATURES = [
     default: true,
   },
   {
+    key: "api_paywall",
+    label: "API Paystack paywall",
+    description: "Customers must pay via Paystack before receiving a Mira API key. When off, they submit free approval requests.",
+    default: false,
+  },
+  {
     key: "maintenance",
     label: "Maintenance mode",
     description: "Everyone except admins sees a “Back soon” screen instead of the app.",

@@ -1,5 +1,6 @@
 import { AudioLines, CalendarDays, Clock, Code2, KeyRound, Mail, ShieldAlert, UserRound } from "lucide-react";
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { Suspense, type ReactNode } from "react";
 import { DeveloperApiSection } from "@/components/settings/DeveloperApiSection";
 import { DeleteAccount, PasswordForm, UsernameForm } from "@/components/settings/SettingsForms";
@@ -45,6 +46,30 @@ async function SettingsContent({ searchParams }: { searchParams: PageProps<"/set
   const rawQuota = Number(Array.isArray(params.quota) ? params.quota[0] : params.quota);
   const defaultQuota = Number.isFinite(rawQuota) && rawQuota >= 100 ? Math.round(rawQuota) : 500;
   const usdToNgnRate = Number(process.env.USD_TO_NGN_RATE ?? DEFAULT_USD_TO_NGN_RATE) || DEFAULT_USD_TO_NGN_RATE;
+
+  const pickParam = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  const apiNotice = {
+    paid: pickParam(params.api_paid) === "1",
+    topup: pickParam(params.api_topup) === "1",
+    error: pickParam(params.api_error) ?? null,
+  };
+
+  let initialRevealedKey: { rawKey: string; label: string } | null = null;
+  const cookieStore = await cookies();
+  const rawNewKey = cookieStore.get("mira_new_api_key")?.value;
+  if (rawNewKey) {
+    try {
+      const parsed = JSON.parse(rawNewKey) as { rawKey?: unknown; label?: unknown };
+      if (typeof parsed.rawKey === "string" && parsed.rawKey.startsWith("mira_sk_")) {
+        initialRevealedKey = {
+          rawKey: parsed.rawKey,
+          label: typeof parsed.label === "string" ? parsed.label : "Mira API key",
+        };
+      }
+    } catch {
+      /* ignore invalid cookie */
+    }
+  }
   const meetings = rows?.length ?? 0;
   const seconds = (rows ?? []).reduce((sum, r) => sum + (r.duration_seconds ?? 0), 0);
   const date = (iso?: string | null) =>
@@ -98,6 +123,10 @@ async function SettingsContent({ searchParams }: { searchParams: PageProps<"/set
           defaultQuota={defaultQuota}
           missing={devApi.missing}
           apiEnabled={features.developer_api}
+          apiPaywall={features.api_paywall}
+          paystackReady={Boolean(process.env.PAYSTACK_SECRET_KEY)}
+          apiNotice={apiNotice}
+          initialRevealedKey={initialRevealedKey}
           keys={devApi.keys}
           requests={devApi.requests}
           recentLogs={devApi.recentLogs}

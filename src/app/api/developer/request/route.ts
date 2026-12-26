@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getViewer } from "@/lib/admin";
+import { getFeatures } from "@/lib/features";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const WINDOW_MS = 15 * 60_000;
@@ -38,6 +39,15 @@ export async function POST(request: Request) {
         loginUrl: "/login?next=%2Fsettings%23api",
       },
       { status: 401 },
+    );
+  }
+
+  if ((await getFeatures()).api_paywall) {
+    return NextResponse.json(
+      {
+        error: "Payment via Paystack is required before an API key can be issued. Visit Settings → Developer API to complete checkout.",
+      },
+      { status: 402 },
     );
   }
 

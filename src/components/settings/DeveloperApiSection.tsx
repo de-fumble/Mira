@@ -1,12 +1,18 @@
 "use client";
 
-import { Check, Copy, ExternalLink, RefreshCw, X } from "lucide-react";
+import { Check, Copy, CreditCard, ExternalLink, Lock, RefreshCw, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { rotateOwnApiKey, submitDeveloperApiRequest } from "@/app/settings-api-actions";
+import {
+  clearNewApiKeyCookie,
+  rotateOwnApiKey,
+  startDeveloperApiCheckout,
+  submitDeveloperApiRequest,
+} from "@/app/settings-api-actions";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Notice, Spinner } from "@/components/ui";
 import {
+  API_PAYSTACK_PACKS,
   BILLING_TYPE_LABELS,
   DEFAULT_USD_TO_NGN_RATE,
   PAYMENT_STATUS_LABELS,
@@ -15,10 +21,21 @@ import {
   type ApiAccessRequestRecord,
   type ApiKeyRecord,
   type ApiKeyStatus,
+  type ApiPaystackPackId,
   type ApiPaymentStatus,
   type ApiRequestStatus,
   type ApiUsageLogRecord,
 } from "@/lib/developer-api-format";
+
+const PAYSTACK_ERRORS: Record<string, string> = {
+  declined: "The Paystack payment didn’t go through. No key was issued.",
+  verify: "We couldn’t verify your payment with Paystack. If you were charged, please contact support.",
+  mismatch: "That payment belongs to a different Mira account.",
+  missing: "We didn’t receive a payment reference from Paystack.",
+  save: "Your payment went through, but we couldn’t save the key. Any charge has been refunded.",
+  key_missing: "The selected API key couldn’t be topped up. Any charge has been refunded.",
+  setup: "Paystack checkout isn’t fully configured right now. Please try again later.",
+};
 
 const QUOTA_OPTIONS = [
   { value: 500, label: "Starter — 500 units (₦15,000)" },
@@ -33,6 +50,10 @@ export function DeveloperApiSection({
   defaultQuota = 500,
   missing,
   apiEnabled,
+  apiPaywall = false,
+  paystackReady = true,
+  apiNotice,
+  initialRevealedKey = null,
   keys,
   requests,
   recentLogs,
@@ -44,6 +65,10 @@ export function DeveloperApiSection({
   defaultQuota?: number;
   missing: boolean;
   apiEnabled: boolean;
+  apiPaywall?: boolean;
+  paystackReady?: boolean;
+  apiNotice?: { paid: boolean; topup: boolean; error: string | null };
+  initialRevealedKey?: { rawKey: string; label: string } | null;
   keys: ApiKeyRecord[];
   requests: ApiAccessRequestRecord[];
   recentLogs: ApiUsageLogRecord[];
@@ -51,18 +76,28 @@ export function DeveloperApiSection({
   usdToNgnRate?: number;
 }) {
   const initialQuota = QUOTA_OPTIONS.some((q) => q.value === defaultQuota) ? defaultQuota : 500;
+  const initialPack: ApiPaystackPackId =
+    API_PAYSTACK_PACKS.find((p) => p.quota === defaultQuota)?.id ?? "starter";
+  const topUpKeys = keys.filter((k) => k.status !== "revoked");
+
   const [name, setName] = useState(defaultName);
+  const [label, setLabel] = useState("");
   const [company, setCompany] = useState("");
   const [requestedQuota, setRequestedQuota] = useState<number>(initialQuota);
+  const [selectedPackId, setSelectedPackId] = useState<ApiPaystackPackId>(initialPack);
+  const [checkoutMode, setCheckoutMode] = useState<"new" | "topup">("new");
+  const [topUpKeyId, setTopUpKeyId] = useState<string>(topUpKeys[0]?.id ?? "");
   const [useCase, setUseCase] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   const [rotateTarget, setRotateTarget] = useState<ApiKeyRecord | null>(null);
-  const [revealed, setRevealed] = useState<{ rawKey: string; label: string } | null>(null);
+  const [revealed, setRevealed] = useState<{ rawKey: string; label: string } | null>(initialRevealedKey);
   const [copied, setCopied] = useState<"key" | "curl" | null>(null);
   const revealRef = useRef<HTMLDialogElement>(null);
+
+  const selectedPack = API_PAYSTACK_PACKS.find((p) => p.id === selectedPackId) ?? API_PAYSTACK_PACKS[0];
 
   useEffect(() => {
     const dialog = revealRef.current;
@@ -70,6 +105,29 @@ export function DeveloperApiSection({
     if (revealed && !dialog.open) dialog.showModal();
     if (!revealed && dialog.open) dialog.close();
   }, [revealed]);
+
+  const closeReveal = () => {
+    setRevealed(null);
+    void clearNewApiKeyCookie();
+  };
+
+  const handleCheckoutSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setOk(null);
+    startTransition(async () => {
+      const res = await startDeveloperApiCheckout({
+        packId: selectedPackId,
+        mode: checkoutMode,
+        keyId: checkoutMode === "topup" ? topUpKeyId : undefined,
+        name,
+        label,
+        company,
+        useCase,
+      });
+      if (res?.error) setError(res.error);
+    });
+  };
 
   const origin = typeof window !== "undefined" ? window.location.origin : "https://your-mira-domain";
 
@@ -133,6 +191,22 @@ export function DeveloperApiSection({
       {!apiEnabled && (
         <Notice tone="warn" title="Developer API is temporarily paused">
           Requests to <code>/api/v1/*</code> are currently paused by the admin. You can still view your keys and quota below.
+        </Notice>
+      )}
+
+      {apiNotice?.error && (
+        <Notice tone="error" title="Checkout didn’t complete">
+          {PAYSTACK_ERRORS[apiNotice.error] ?? "Something went wrong with your payment. Please try again."}
+        </Notice>
+      )}
+      {apiNotice?.paid && (
+        <Notice tone="success" title="Payment confirmed — your Mira API key is active">
+          Copy your new secret key from the popup if shown, or rotate it anytime below.
+        </Notice>
+      )}
+      {apiNotice?.topup && (
+        <Notice tone="success" title="Payment confirmed — quota units added">
+          Your updated quota balance is reflected below.
         </Notice>
       )}
 
@@ -248,82 +322,245 @@ export function DeveloperApiSection({
         </div>
       )}
 
-      {/* Request a Mira API key form */}
-      <form onSubmit={handleRequestSubmit} className="flex flex-col gap-4 border-t border-line pt-5">
-        <div>
-          <h3 className="text-[15px] font-semibold text-ink">
-            {keys.length > 0 ? "Request another key or quota pack" : "Request a Mira API key"}
-          </h3>
-          <p className="mt-0.5 text-[13px] text-ink-3">
-            Tied to <span className="font-medium text-ink-2">{email}</span>. Once approved, it appears right here in Settings.
-          </p>
-        </div>
+      {/* Paystack Paywall Checkout OR Free Request Form */}
+      {apiPaywall ? (
+        <form onSubmit={handleCheckoutSubmit} className="flex flex-col gap-4 border-t border-line pt-5">
+          <div>
+            <h3 className="text-[15px] font-semibold text-ink">
+              {checkoutMode === "topup" ? "Top up quota with Paystack" : "Buy a Mira API key with Paystack"}
+            </h3>
+            <p className="mt-0.5 text-[13px] text-ink-3">
+              Pay once in Nigerian Naira (₦) for <span className="font-medium text-ink-2">{email}</span>. Your{" "}
+              {checkoutMode === "topup" ? "quota units are added" : "Mira API key is issued"} immediately after payment.
+            </p>
+          </div>
 
-        <div className="grid gap-3.5 sm:grid-cols-2">
+          {!paystackReady && (
+            <Notice tone="warn" title="Paystack checkout isn’t ready yet">
+              The admin hasn’t finished setting up Paystack on this server. Please check back shortly.
+            </Notice>
+          )}
+
+          {topUpKeys.length > 0 && (
+            <div role="tablist" aria-label="Checkout type" className="inline-flex w-fit rounded-full bg-sunken p-1">
+              {(
+                [
+                  ["new", "Issue new key"],
+                  ["topup", "Top up existing key"],
+                ] as const
+              ).map(([mode, text]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  role="tab"
+                  aria-selected={checkoutMode === mode}
+                  onClick={() => setCheckoutMode(mode)}
+                  className={`h-8 rounded-full px-3.5 text-[13px] font-semibold transition ${
+                    checkoutMode === mode
+                      ? "bg-surface text-ink shadow-[0_1px_3px_rgb(0_0_0/0.12)]"
+                      : "text-ink-3 hover:text-ink"
+                  }`}
+                >
+                  {text}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Visual Naira pack selector */}
+          <div className="grid gap-2.5 sm:grid-cols-3" role="radiogroup" aria-label="Choose a quota pack">
+            {API_PAYSTACK_PACKS.map((pack) => {
+              const active = selectedPackId === pack.id;
+              return (
+                <button
+                  key={pack.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setSelectedPackId(pack.id)}
+                  className={`flex flex-col items-start rounded-2xl p-4 text-left transition ${
+                    active
+                      ? "bg-accent-soft ring-2 ring-accent"
+                      : "bg-sunken/70 ring-1 ring-line hover:bg-hover"
+                  }`}
+                >
+                  <span className={`text-[12px] font-semibold ${active ? "text-accent" : "text-ink-3"}`}>
+                    {pack.name}
+                  </span>
+                  <span className="mt-1 text-[20px] font-semibold tracking-[-0.025em] tabular-nums text-ink">
+                    {formatApiPrice(pack.priceNaira, "NGN")}
+                  </span>
+                  <span className="mt-0.5 text-[12.5px] text-ink-2">
+                    {pack.quota.toLocaleString(locale)} units
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {checkoutMode === "topup" && topUpKeys.length > 0 ? (
+            <label className="flex flex-col gap-1.5">
+              <span className="label">Key to top up</span>
+              <select
+                value={topUpKeyId}
+                onChange={(e) => setTopUpKeyId(e.target.value)}
+                className="field h-11 text-[15px]"
+              >
+                {topUpKeys.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.label} ({k.key_prefix}) — {Math.max(0, k.quota_limit - k.quota_used).toLocaleString(locale)} left
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <div className="grid gap-3.5 sm:grid-cols-2">
+              <label className="flex flex-col gap-1.5">
+                <span className="label">Your name</span>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  maxLength={100}
+                  placeholder="Adaeze Okafor"
+                  className="field h-11 text-[15px]"
+                />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className="label">
+                  Key label <span className="font-normal text-ink-3">(optional)</span>
+                </span>
+                <input
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                  maxLength={80}
+                  placeholder={`${selectedPack.name} API key`}
+                  className="field h-11 text-[15px]"
+                />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className="label">
+                  Company <span className="font-normal text-ink-3">(optional)</span>
+                </span>
+                <input
+                  value={company}
+                  onChange={(e) => setCompany(e.target.value)}
+                  maxLength={100}
+                  placeholder="Acme Voice Labs"
+                  className="field h-11 text-[15px]"
+                />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className="label">
+                  Use case <span className="font-normal text-ink-3">(optional)</span>
+                </span>
+                <input
+                  value={useCase}
+                  onChange={(e) => setUseCase(e.target.value)}
+                  maxLength={400}
+                  placeholder="Voice notes, call transcription…"
+                  className="field h-11 text-[15px]"
+                />
+              </label>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button type="submit" disabled={pending || missing || !paystackReady} className="btn btn-md btn-primary">
+              {pending ? <Spinner /> : <CreditCard aria-hidden className="h-4 w-4" />}
+              {pending
+                ? "Opening Paystack…"
+                : checkoutMode === "topup"
+                  ? `Pay ${formatApiPrice(selectedPack.priceNaira, "NGN")} & add ${selectedPack.quota.toLocaleString(locale)} units`
+                  : `Pay ${formatApiPrice(selectedPack.priceNaira, "NGN")} & get API key`}
+            </button>
+            <Link href="/docs" className="inline-flex items-center gap-1 text-[14px] font-medium text-accent hover:underline">
+              Read API docs
+              <ExternalLink aria-hidden className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+
+          <p className="flex items-start gap-1.5 text-[12px] text-ink-3">
+            <Lock aria-hidden className="mt-0.5 h-3.5 w-3.5 flex-none" />
+            Secure checkout by Paystack in Nigerian Naira (₦). Card, bank transfer, and USSD supported.
+          </p>
+        </form>
+      ) : (
+        <form onSubmit={handleRequestSubmit} className="flex flex-col gap-4 border-t border-line pt-5">
+          <div>
+            <h3 className="text-[15px] font-semibold text-ink">
+              {keys.length > 0 ? "Request another key or quota pack" : "Request a Mira API key"}
+            </h3>
+            <p className="mt-0.5 text-[13px] text-ink-3">
+              Tied to <span className="font-medium text-ink-2">{email}</span>. Once approved, it appears right here in Settings.
+            </p>
+          </div>
+
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <label className="flex flex-col gap-1.5">
+              <span className="label">Your name</span>
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={100}
+                placeholder="Adaeze Okafor"
+                className="field h-11 text-[15px]"
+              />
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="label">
+                Company <span className="font-normal text-ink-3">(optional)</span>
+              </span>
+              <input
+                value={company}
+                onChange={(e) => setCompany(e.target.value)}
+                maxLength={100}
+                placeholder="Acme Voice Labs"
+                className="field h-11 text-[15px]"
+              />
+            </label>
+          </div>
+
           <label className="flex flex-col gap-1.5">
-            <span className="label">Your name</span>
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={100}
-              placeholder="Adaeze Okafor"
+            <span className="label">Quota pack</span>
+            <select
+              value={requestedQuota}
+              onChange={(e) => setRequestedQuota(Number(e.target.value))}
               className="field h-11 text-[15px]"
-            />
+            >
+              {QUOTA_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
           </label>
+
           <label className="flex flex-col gap-1.5">
             <span className="label">
-              Company <span className="font-normal text-ink-3">(optional)</span>
+              What are you building? <span className="font-normal text-ink-3">(optional)</span>
             </span>
-            <input
-              value={company}
-              onChange={(e) => setCompany(e.target.value)}
-              maxLength={100}
-              placeholder="Acme Voice Labs"
-              className="field h-11 text-[15px]"
+            <textarea
+              rows={2}
+              value={useCase}
+              onChange={(e) => setUseCase(e.target.value)}
+              maxLength={500}
+              placeholder="Voice notes app, call center transcription, audio IVR…"
+              className="field h-auto py-2.5 text-[14px]"
             />
           </label>
-        </div>
 
-        <label className="flex flex-col gap-1.5">
-          <span className="label">Quota pack</span>
-          <select
-            value={requestedQuota}
-            onChange={(e) => setRequestedQuota(Number(e.target.value))}
-            className="field h-11 text-[15px]"
-          >
-            {QUOTA_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="flex flex-col gap-1.5">
-          <span className="label">
-            What are you building? <span className="font-normal text-ink-3">(optional)</span>
-          </span>
-          <textarea
-            rows={2}
-            value={useCase}
-            onChange={(e) => setUseCase(e.target.value)}
-            maxLength={500}
-            placeholder="Voice notes app, call center transcription, audio IVR…"
-            className="field h-auto py-2.5 text-[14px]"
-          />
-        </label>
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <button type="submit" disabled={pending || missing} className="btn btn-md btn-primary">
-            {pending && <Spinner />}
-            {pending ? "Submitting…" : "Submit API key request"}
-          </button>
-          <Link href="/docs" className="inline-flex items-center gap-1 text-[14px] font-medium text-accent hover:underline">
-            Read API docs
-            <ExternalLink aria-hidden className="h-3.5 w-3.5" />
-          </Link>
-        </div>
-      </form>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button type="submit" disabled={pending || missing} className="btn btn-md btn-primary">
+              {pending && <Spinner />}
+              {pending ? "Submitting…" : "Submit API key request"}
+            </button>
+            <Link href="/docs" className="inline-flex items-center gap-1 text-[14px] font-medium text-accent hover:underline">
+              Read API docs
+              <ExternalLink aria-hidden className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </form>
+      )}
 
       {/* Recent API Activity */}
       {recentLogs.length > 0 && (
@@ -388,9 +625,9 @@ export function DeveloperApiSection({
       {/* One-time reveal dialog */}
       <dialog
         ref={revealRef}
-        onClose={() => setRevealed(null)}
+        onClose={closeReveal}
         onClick={(e) => {
-          if (e.target === revealRef.current) setRevealed(null);
+          if (e.target === revealRef.current) closeReveal();
         }}
         className="sheet m-auto max-h-[90vh] w-[min(94vw,560px)] overflow-y-auto rounded-[24px] bg-surface p-0 text-ink shadow-[var(--shadow-pop)]"
       >
@@ -398,7 +635,7 @@ export function DeveloperApiSection({
           <div className="p-6">
             <div className="flex items-center justify-between gap-3">
               <h3 className="text-[20px] font-semibold tracking-tight">New Mira API key</h3>
-              <button type="button" onClick={() => setRevealed(null)} aria-label="Close" className="btn btn-icon btn-ghost">
+              <button type="button" onClick={closeReveal} aria-label="Close" className="btn btn-icon btn-ghost">
                 <X aria-hidden className="h-5 w-5" />
               </button>
             </div>
@@ -434,7 +671,7 @@ export function DeveloperApiSection({
               </pre>
             </div>
             <div className="mt-5 flex justify-end">
-              <button type="button" onClick={() => setRevealed(null)} className="btn btn-md btn-primary">
+              <button type="button" onClick={closeReveal} className="btn btn-md btn-primary">
                 Done, I’ve saved it
               </button>
             </div>

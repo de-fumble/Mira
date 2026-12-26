@@ -116,6 +116,19 @@ export const DEFAULT_USD_TO_NGN_RATE = 1600;
 
 export const QUOTA_PACK_PRESETS = [500, 1000, 2500, 5000, 10000] as const;
 
+export const API_PAYSTACK_PACKS = [
+  { id: "starter", name: "Starter", quota: 500, priceNaira: 15_000 },
+  { id: "growth", name: "Growth", quota: 2_500, priceNaira: 60_000 },
+  { id: "scale", name: "Scale", quota: 10_000, priceNaira: 200_000 },
+] as const;
+
+export type ApiPaystackPackId = (typeof API_PAYSTACK_PACKS)[number]["id"];
+export type ApiPaystackPack = (typeof API_PAYSTACK_PACKS)[number];
+
+export function getApiPaystackPack(id: string): ApiPaystackPack | undefined {
+  return API_PAYSTACK_PACKS.find((p) => p.id === id);
+}
+
 export function formatApiPrice(
   amount: number,
   currency: ApiCurrency = DEFAULT_API_CURRENCY,

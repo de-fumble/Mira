@@ -4,10 +4,11 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { ApiKeysManager } from "@/components/admin/ApiKeysManager";
 import { BarChart } from "@/components/admin/BarChart";
+import { FeatureSwitch } from "@/components/admin/FeatureSwitch";
 import { Notice } from "@/components/ui";
 import { requireAdmin } from "@/lib/admin";
 import { getDeveloperApiStats } from "@/lib/developer-api";
-import { formatApiPrice } from "@/lib/developer-api-format";
+import { API_PAYSTACK_PACKS, formatApiPrice } from "@/lib/developer-api-format";
 import { getFeatures } from "@/lib/features";
 import { formatShortDate, formatTime, getClock } from "@/lib/time";
 
@@ -46,6 +47,7 @@ async function DeveloperApiView() {
   if (summary.unpaidUsd > 0) unpaidParts.push(formatApiPrice(summary.unpaidUsd, "USD"));
 
   const quotaPct = summary.totalQuotaLimit > 0 ? Math.round((summary.totalQuotaUsed / summary.totalQuotaLimit) * 100) : 0;
+  const paystackReady = Boolean(process.env.PAYSTACK_SECRET_KEY);
 
   return (
     <div className="flex flex-col gap-5">
@@ -69,6 +71,56 @@ async function DeveloperApiView() {
           External requests to <code>/api/v1/*</code> return 503 until you re-enable the switch.
         </Notice>
       )}
+
+      {/* Paystack API paywall toggle */}
+      <section aria-labelledby="api-paywall-card" className="card p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 id="api-paywall-card" className="flex items-center gap-2 text-[16px] font-semibold">
+                <CreditCard aria-hidden className="h-4 w-4 text-ink-2" />
+                API Paystack paywall
+              </h2>
+              <span
+                className={`inline-flex h-6 items-center rounded-full px-2.5 text-[12px] font-semibold ${
+                  features.api_paywall ? "bg-success-soft text-success" : "bg-sunken text-ink-2"
+                }`}
+              >
+                {features.api_paywall ? "Paywall on" : "Free requests"}
+              </span>
+            </div>
+            <p className="mt-1.5 max-w-2xl text-[14px] leading-relaxed text-ink-3">
+              When turned <strong>on</strong>, customers must complete a one-time Naira payment via Paystack in{" "}
+              <strong>Settings → Developer API</strong> before their Mira API key (or quota top-up) is automatically issued.
+              When <strong>off</strong>, customers submit free approval requests instead.
+            </p>
+          </div>
+          <FeatureSwitch
+            featureKey="api_paywall"
+            label="API Paystack paywall"
+            enabled={features.api_paywall}
+            disabled={stats.missing}
+          />
+        </div>
+
+        <ul className="mt-4 grid gap-2.5 border-t border-line pt-4 sm:grid-cols-3">
+          {API_PAYSTACK_PACKS.map((pack) => (
+            <li key={pack.id} className="flex items-baseline justify-between gap-2 rounded-2xl bg-sunken/70 px-4 py-3 text-[13.5px]">
+              <div>
+                <p className="font-semibold text-ink">{pack.name}</p>
+                <p className="text-[12px] text-ink-3">{n(pack.quota)} units</p>
+              </div>
+              <span className="font-semibold tabular-nums text-ink">{formatApiPrice(pack.priceNaira, "NGN")}</span>
+            </li>
+          ))}
+        </ul>
+
+        {!paystackReady && (
+          <Notice tone="warn" title="PAYSTACK_SECRET_KEY is not set" className="mt-4">
+            Add <code>PAYSTACK_SECRET_KEY</code> to your environment variables before turning on the Paystack paywall so checkouts work properly.
+          </Notice>
+        )}
+      </section>
 
       {/* KPIs */}
       <ul className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">

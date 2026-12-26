@@ -57,12 +57,13 @@ export const paystack = {
     reference: string;
     callback_url: string;
     metadata: Record<string, unknown>;
+    channels?: string[];
   }) =>
     call<{ authorization_url: string; reference: string }>("POST", "/transaction/initialize", {
       ...p,
       amount: String(p.amount),
       currency: "NGN",
-      channels: ["card"], // subscriptions need a reusable card
+      channels: p.channels ?? ["card"], // subscriptions need a reusable card
     }),
 
   verify: (reference: string) => call<VerifiedTransaction>("GET", `/transaction/verify/${encodeURIComponent(reference)}`),

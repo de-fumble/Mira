@@ -123,6 +123,6 @@ alter table public.api_keys enable row level security;
 alter table public.api_usage_logs enable row level security;
 alter table public.api_access_requests enable row level security;
 
--- Admin switch: controls whether external developers can call /api/v1/*.
-insert into public.app_settings (key, enabled) values ('developer_api', true)
+-- Admin switches: developer_api controls /api/v1/* access; api_paywall requires Paystack payment first.
+insert into public.app_settings (key, enabled) values ('developer_api', true), ('api_paywall', false)
 on conflict (key) do nothing;
