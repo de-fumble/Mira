@@ -8,8 +8,10 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Notice, Spinner } from "@/components/ui";
 import {
   BILLING_TYPE_LABELS,
+  DEFAULT_USD_TO_NGN_RATE,
   PAYMENT_STATUS_LABELS,
   formatApiPrice,
+  formatApiPriceInNaira,
   type ApiAccessRequestRecord,
   type ApiKeyRecord,
   type ApiKeyStatus,
@@ -35,6 +37,7 @@ export function DeveloperApiSection({
   requests,
   recentLogs,
   locale,
+  usdToNgnRate = DEFAULT_USD_TO_NGN_RATE,
 }: {
   email: string;
   defaultName: string;
@@ -45,6 +48,7 @@ export function DeveloperApiSection({
   requests: ApiAccessRequestRecord[];
   recentLogs: ApiUsageLogRecord[];
   locale: string;
+  usdToNgnRate?: number;
 }) {
   const initialQuota = QUOTA_OPTIONS.some((q) => q.value === defaultQuota) ? defaultQuota : 500;
   const [name, setName] = useState(defaultName);
@@ -135,6 +139,11 @@ export function DeveloperApiSection({
       {error && <Notice tone="error">{error}</Notice>}
       {ok && <Notice tone="success">{ok}</Notice>}
 
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="chip text-[12px] font-semibold">Currency: NGN (₦)</span>
+        <span className="text-[12.5px] text-ink-3">All quotas are billed in Nigerian Naira by default.</span>
+      </div>
+
       {/* Issued API Keys */}
       {keys.length > 0 && (
         <div className="flex flex-col gap-3">
@@ -189,7 +198,12 @@ export function DeveloperApiSection({
                     <div>
                       <dt className="text-ink-3">Billing</dt>
                       <dd className="font-semibold text-ink">
-                        {formatApiPrice(k.price_amount, k.price_currency)} · {BILLING_TYPE_LABELS[k.billing_type]}
+                        {formatApiPriceInNaira(k.price_amount, k.price_currency, usdToNgnRate)}
+                        {k.price_currency === "USD" && (
+                          <span className="ml-1 font-normal text-ink-3">({formatApiPrice(k.price_amount, "USD")})</span>
+                        )}
+                        {" · "}
+                        {BILLING_TYPE_LABELS[k.billing_type]}
                       </dd>
                     </div>
                     <div>

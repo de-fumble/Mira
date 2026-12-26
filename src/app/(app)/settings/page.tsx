@@ -5,6 +5,7 @@ import { DeveloperApiSection } from "@/components/settings/DeveloperApiSection";
 import { DeleteAccount, PasswordForm, UsernameForm } from "@/components/settings/SettingsForms";
 import { getViewer } from "@/lib/admin";
 import { getUserDeveloperApi } from "@/lib/developer-api";
+import { DEFAULT_USD_TO_NGN_RATE } from "@/lib/developer-api-format";
 import { getFeatures } from "@/lib/features";
 import { createClient } from "@/lib/supabase/server";
 import { getClock } from "@/lib/time";
@@ -43,6 +44,7 @@ async function SettingsContent({ searchParams }: { searchParams: PageProps<"/set
   const devApi = await getUserDeveloperApi(email);
   const rawQuota = Number(Array.isArray(params.quota) ? params.quota[0] : params.quota);
   const defaultQuota = Number.isFinite(rawQuota) && rawQuota >= 100 ? Math.round(rawQuota) : 500;
+  const usdToNgnRate = Number(process.env.USD_TO_NGN_RATE ?? DEFAULT_USD_TO_NGN_RATE) || DEFAULT_USD_TO_NGN_RATE;
   const meetings = rows?.length ?? 0;
   const seconds = (rows ?? []).reduce((sum, r) => sum + (r.duration_seconds ?? 0), 0);
   const date = (iso?: string | null) =>
@@ -100,6 +102,7 @@ async function SettingsContent({ searchParams }: { searchParams: PageProps<"/set
           requests={devApi.requests}
           recentLogs={devApi.recentLogs}
           locale={clock.locale}
+          usdToNgnRate={usdToNgnRate}
         />
       </Section>
 

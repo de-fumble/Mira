@@ -133,3 +133,14 @@ export function formatApiPrice(
     maximumFractionDigits: hasDecimals ? 2 : 0,
   }).format(num);
 }
+
+/** Always formats a key's price in Naira (₦), converting USD values at usdToNgnRate. */
+export function formatApiPriceInNaira(
+  amount: number,
+  currency: ApiCurrency = DEFAULT_API_CURRENCY,
+  usdToNgnRate = DEFAULT_USD_TO_NGN_RATE,
+): string {
+  const num = Number.isFinite(amount) ? amount : 0;
+  const ngnAmount = currency === "USD" ? Math.round(num * usdToNgnRate) : num;
+  return formatApiPrice(ngnAmount, "NGN");
+}

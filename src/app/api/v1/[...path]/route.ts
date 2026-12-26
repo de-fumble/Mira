@@ -6,6 +6,7 @@ import {
   recordApiUsage,
   type ApiKeyRecord,
 } from "@/lib/developer-api";
+import { DEFAULT_API_CURRENCY, DEFAULT_USD_TO_NGN_RATE } from "@/lib/developer-api-format";
 import { getFeatures } from "@/lib/features";
 
 export const maxDuration = 60;
@@ -184,6 +185,14 @@ async function handleProxy(
         billing: {
           amount: key.price_amount,
           currency: key.price_currency,
+          default_currency: DEFAULT_API_CURRENCY,
+          amount_ngn:
+            key.price_currency === "USD"
+              ? Math.round(
+                  key.price_amount *
+                    (Number(process.env.USD_TO_NGN_RATE ?? DEFAULT_USD_TO_NGN_RATE) || DEFAULT_USD_TO_NGN_RATE),
+                )
+              : key.price_amount,
           type: key.billing_type,
           payment_status: key.payment_status,
         },
