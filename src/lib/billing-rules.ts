@@ -25,6 +25,8 @@ export function isBillingExempt(path: string): boolean {
     path.startsWith("/auth") ||
     path.startsWith("/maintenance") ||
     path === "/api/voice" ||
+    path === "/docs" ||
+    path.startsWith("/docs/") ||
     path.startsWith("/api/v1") ||
     path.startsWith("/api/developer") ||
     path.startsWith("/admin") || // the admin pages do their own owner-only check

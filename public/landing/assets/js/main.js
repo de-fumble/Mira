@@ -591,6 +591,47 @@
       });
     }
 
+    const docBox = $("#api-docs");
+    if (docBox) {
+      const docTabs = $$(".dev__lang-tab", docBox);
+      const docPanels = $$('.dev__lang-pre[role="tabpanel"]', docBox);
+      const setDocTab = (idx, focus = false) => {
+        docTabs.forEach((t, i) => {
+          const on = i === idx;
+          t.setAttribute("aria-selected", String(on));
+          t.tabIndex = on ? 0 : -1;
+          if (docPanels[i]) docPanels[i].hidden = !on;
+        });
+        if (focus) docTabs[idx]?.focus();
+      };
+      docTabs.forEach((t, i) => {
+        t.addEventListener("click", () => setDocTab(i));
+        t.addEventListener("keydown", (e) => {
+          if (e.key === "ArrowRight") setDocTab((i + 1) % docTabs.length, true);
+          if (e.key === "ArrowLeft") setDocTab((i - 1 + docTabs.length) % docTabs.length, true);
+        });
+      });
+
+      const docCopyBtn = $("#docCopyBtn", docBox);
+      if (docCopyBtn) {
+        const label = docCopyBtn.querySelector("span");
+        docCopyBtn.addEventListener("click", async () => {
+          const activePanel = docPanels.find((p) => !p.hidden);
+          const code = activePanel?.querySelector("code")?.textContent ?? "";
+          if (!code) return;
+          try {
+            await navigator.clipboard.writeText(code);
+            docCopyBtn.classList.add("is-copied");
+            if (label) label.textContent = "Copied";
+            setTimeout(() => {
+              docCopyBtn.classList.remove("is-copied");
+              if (label) label.textContent = "Copy";
+            }, 2000);
+          } catch { /* noop */ }
+        });
+      }
+    }
+
     const tierBtns = $$(".dev__tier", devSection);
     const quotaSelect = $("#devQuota");
     tierBtns.forEach((btn) => {

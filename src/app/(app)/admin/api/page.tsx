@@ -38,12 +38,12 @@ async function DeveloperApiView() {
   const n = (v: number) => v.toLocaleString(clock.locale);
 
   const paidParts: string[] = [];
-  if (summary.paidNgn > 0 || summary.paidUsd === 0) paidParts.push(formatApiPrice(summary.paidNgn, "NGN", clock.locale));
-  if (summary.paidUsd > 0) paidParts.push(formatApiPrice(summary.paidUsd, "USD", clock.locale));
+  if (summary.paidNgn > 0 || summary.paidUsd === 0) paidParts.push(formatApiPrice(summary.paidNgn, "NGN"));
+  if (summary.paidUsd > 0) paidParts.push(formatApiPrice(summary.paidUsd, "USD"));
 
   const unpaidParts: string[] = [];
-  if (summary.unpaidNgn > 0) unpaidParts.push(formatApiPrice(summary.unpaidNgn, "NGN", clock.locale));
-  if (summary.unpaidUsd > 0) unpaidParts.push(formatApiPrice(summary.unpaidUsd, "USD", clock.locale));
+  if (summary.unpaidNgn > 0) unpaidParts.push(formatApiPrice(summary.unpaidNgn, "NGN"));
+  if (summary.unpaidUsd > 0) unpaidParts.push(formatApiPrice(summary.unpaidUsd, "USD"));
 
   const quotaPct = summary.totalQuotaLimit > 0 ? Math.round((summary.totalQuotaUsed / summary.totalQuotaLimit) * 100) : 0;
 
@@ -111,9 +111,14 @@ async function DeveloperApiView() {
         </section>
 
         <section aria-labelledby="metering-ref" className="card flex flex-col p-6">
-          <h2 id="metering-ref" className="text-[15px] font-semibold text-ink-2">
-            Metering &amp; endpoints
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 id="metering-ref" className="text-[15px] font-semibold text-ink-2">
+              Metering &amp; endpoints
+            </h2>
+            <Link href="/docs" className="text-[13px] font-semibold text-accent hover:underline">
+              Read API docs →
+            </Link>
+          </div>
           <p className="mt-1 text-[13px] text-ink-3">
             Same POST/GET shape as Deepgram. Auth with <code className="rounded bg-sunken px-1">Authorization: Token mira_sk_…</code>
           </p>

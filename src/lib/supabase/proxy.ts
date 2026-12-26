@@ -13,8 +13,13 @@ import { supabasePublishableKey, supabaseUrl } from "./env";
 export async function updateSession(request: NextRequest) {
   const path = request.nextUrl.pathname;
   // External developer API calls authenticate with Mira API keys (not session
-  // cookies), and landing-page access requests are public.
-  if (path.startsWith("/api/v1") || path.startsWith("/api/developer")) {
+  // cookies); landing-page access requests and API documentation are public.
+  if (
+    path.startsWith("/api/v1") ||
+    path.startsWith("/api/developer") ||
+    path === "/docs" ||
+    path.startsWith("/docs/")
+  ) {
     return NextResponse.next({ request });
   }
 

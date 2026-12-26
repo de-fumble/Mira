@@ -29,6 +29,7 @@
         <a href="#try">Try it</a>
         <a href="#features">Features</a>
         <a href="#developers">Developers</a>
+        <a href="/docs">Docs</a>
         <a href="#privacy">Privacy</a>
       </nav>
       <div class="nav__actions"><a href="/login" class="nav__signin">Sign in</a><a href="/login?mode=signup" class="btn btn--small btn--dark">Get started</a></div>
@@ -538,6 +539,141 @@
         </div>
       </div>
 
+      <!-- Embedded API Documentation -->
+      <div class="dev__docs reveal" id="api-docs">
+        <div class="dev__docs-head">
+          <div>
+            <p class="eyebrow">DOCUMENTATION</p>
+            <h3 class="h3">How Mira API keys work</h3>
+            <p class="dev__docs-sub">Everything you need to know about issuing, calling, and metering your <code>mira_sk_…</code> key.</p>
+          </div>
+          <a href="/docs" class="btn btn--small btn--ghost">Open full docs →</a>
+        </div>
+
+        <div class="dev__docs-grid">
+          <article class="dev__doc-card">
+            <span class="dev__doc-num">01</span>
+            <h4>How keys are issued</h4>
+            <p>Request a quota pack below (or get issued directly by an admin). You receive a one-time <code>mira_sk_…</code> key—Mira stores only a SHA-256 hash. Keys can be topped up, paused, rotated, or revoked anytime.</p>
+          </article>
+          <article class="dev__doc-card">
+            <span class="dev__doc-num">02</span>
+            <h4>How to call the API</h4>
+            <p>Pass <code>Authorization: Token mira_sk_…</code> to <code>/api/v1/listen</code>, <code>/speak</code>, <code>/read</code>, <code>/auth/grant</code>, <code>/models</code>, or <code>/usage</code> using standard POST and GET requests mirroring Deepgram’s exact format.</p>
+          </article>
+          <article class="dev__doc-card">
+            <span class="dev__doc-num">03</span>
+            <h4>What quotas mean</h4>
+            <p>1 unit = 1 started minute of transcription (<code>listen</code>), 1,000 characters (<code>speak</code> / <code>read</code>), 1 live token (<code>auth/grant</code>), or 1 model lookup. <code>/usage</code> and failed calls cost 0 units. Check <code>X-Mira-Quota-Remaining</code> on every response.</p>
+          </article>
+          <article class="dev__doc-card">
+            <span class="dev__doc-num">04</span>
+            <h4>Errors &amp; security</h4>
+            <p>Keep <code>mira_sk_…</code> on your backend server; use <code>POST /api/v1/auth/grant</code> for browser streaming. Handle <code>401</code> (invalid/revoked key), <code>403</code> (paused key or blocked path), and <code>429</code> (quota exhausted or rate limit hit).</p>
+          </article>
+        </div>
+
+        <div class="dev__lang-box">
+          <div class="dev__lang-top">
+            <div class="dev__lang-tabs" role="tablist" aria-label="Documentation snippet language">
+              <button type="button" role="tab" aria-selected="true" aria-controls="doc-snip-curl" id="doc-tab-curl" class="dev__lang-tab" data-doc-lang="curl">cURL</button>
+              <button type="button" role="tab" aria-selected="false" aria-controls="doc-snip-js" id="doc-tab-js" class="dev__lang-tab" data-doc-lang="js" tabindex="-1">JavaScript</button>
+              <button type="button" role="tab" aria-selected="false" aria-controls="doc-snip-py" id="doc-tab-py" class="dev__lang-tab" data-doc-lang="py" tabindex="-1">Python</button>
+            </div>
+            <button type="button" class="dev__copy" id="docCopyBtn" aria-label="Copy documentation code snippet">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M5 15V6a2 2 0 0 1 2-2h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>
+              <span>Copy</span>
+            </button>
+          </div>
+
+          <pre class="dev__lang-pre" role="tabpanel" id="doc-snip-curl" aria-labelledby="doc-tab-curl"><code data-template="# 1) Transcribe audio (1 unit per started minute)
+curl -X POST &quot;__ORIGIN__/api/v1/listen?model=nova-3&amp;smart_format=true&quot; \
+  -H &quot;Authorization: Token mira_sk_your_api_key&quot; \
+  -H &quot;Content-Type: audio/wav&quot; \
+  --data-binary @recording.wav
+
+# 2) Check remaining quota (free, 0 units)
+curl &quot;__ORIGIN__/api/v1/usage&quot; \
+  -H &quot;Authorization: Token mira_sk_your_api_key&quot;"># 1) Transcribe audio (1 unit per started minute)
+curl -X POST "https://your-mira-domain/api/v1/listen?model=nova-3&amp;smart_format=true" \
+  -H "Authorization: Token mira_sk_your_api_key" \
+  -H "Content-Type: audio/wav" \
+  --data-binary @recording.wav
+
+# 2) Check remaining quota (free, 0 units)
+curl "https://your-mira-domain/api/v1/usage" \
+  -H "Authorization: Token mira_sk_your_api_key"</code></pre>
+
+          <pre class="dev__lang-pre" role="tabpanel" id="doc-snip-js" aria-labelledby="doc-tab-js" hidden><code data-template="import fs from &quot;node:fs&quot;;
+
+const headers = { Authorization: `Token ${process.env.MIRA_API_KEY}` };
+
+// 1) Transcribe audio
+const res = await fetch(&quot;__ORIGIN__/api/v1/listen?model=nova-3&amp;smart_format=true&quot;, {
+  method: &quot;POST&quot;,
+  headers: { ...headers, &quot;Content-Type&quot;: &quot;audio/wav&quot; },
+  body: fs.readFileSync(&quot;recording.wav&quot;),
+});
+const data = await res.json();
+console.log(data.results.channels[0].alternatives[0].transcript);
+console.log(&quot;Remaining quota:&quot;, res.headers.get(&quot;X-Mira-Quota-Remaining&quot;));
+
+// 2) Check remaining quota (free)
+const usage = await (await fetch(&quot;__ORIGIN__/api/v1/usage&quot;, { headers })).json();
+console.log(usage.quota);">import fs from "node:fs";
+
+const headers = { Authorization: `Token ${process.env.MIRA_API_KEY}` };
+
+// 1) Transcribe audio
+const res = await fetch("https://your-mira-domain/api/v1/listen?model=nova-3&amp;smart_format=true", {
+  method: "POST",
+  headers: { ...headers, "Content-Type": "audio/wav" },
+  body: fs.readFileSync("recording.wav"),
+});
+const data = await res.json();
+console.log(data.results.channels[0].alternatives[0].transcript);
+console.log("Remaining quota:", res.headers.get("X-Mira-Quota-Remaining"));
+
+// 2) Check remaining quota (free)
+const usage = await (await fetch("https://your-mira-domain/api/v1/usage", { headers })).json();
+console.log(usage.quota);</code></pre>
+
+          <pre class="dev__lang-pre" role="tabpanel" id="doc-snip-py" aria-labelledby="doc-tab-py" hidden><code data-template="import os, requests
+
+headers = {&quot;Authorization&quot;: f&quot;Token {os.environ['MIRA_API_KEY']}&quot;}
+
+# 1) Transcribe audio
+with open(&quot;recording.wav&quot;, &quot;rb&quot;) as f:
+    res = requests.post(
+        &quot;__ORIGIN__/api/v1/listen&quot;,
+        params={&quot;model&quot;: &quot;nova-3&quot;, &quot;smart_format&quot;: &quot;true&quot;},
+        headers={**headers, &quot;Content-Type&quot;: &quot;audio/wav&quot;},
+        data=f.read(),
+    )
+print(res.json()[&quot;results&quot;][&quot;channels&quot;][0][&quot;alternatives&quot;][0][&quot;transcript&quot;])
+print(&quot;Remaining quota:&quot;, res.headers.get(&quot;X-Mira-Quota-Remaining&quot;))
+
+# 2) Check remaining quota (free)
+print(requests.get(&quot;__ORIGIN__/api/v1/usage&quot;, headers=headers).json()[&quot;quota&quot;])">import os, requests
+
+headers = {"Authorization": f"Token {os.environ['MIRA_API_KEY']}"}
+
+# 1) Transcribe audio
+with open("recording.wav", "rb") as f:
+    res = requests.post(
+        "https://your-mira-domain/api/v1/listen",
+        params={"model": "nova-3", "smart_format": "true"},
+        headers={**headers, "Content-Type": "audio/wav"},
+        data=f.read(),
+    )
+print(res.json()["results"]["channels"][0]["alternatives"][0]["transcript"])
+print("Remaining quota:", res.headers.get("X-Mira-Quota-Remaining"))
+
+# 2) Check remaining quota (free)
+print(requests.get("https://your-mira-domain/api/v1/usage", headers=headers).json()["quota"])</code></pre>
+        </div>
+      </div>
+
       <!-- Request a Mira API key form -->
       <div class="dev__request reveal">
         <div class="dev__req-copy">
@@ -630,7 +766,7 @@
         <p>Say it. Mira types it.</p>
       </div>
       <nav class="footer__cols" aria-label="Footer">
-        <div><h4>Mira</h4><a href="#how">How it works</a><a href="#features">Features</a><a href="#developers">Developers</a><a href="#try">Try it</a></div>
+        <div><h4>Mira</h4><a href="#how">How it works</a><a href="#features">Features</a><a href="#developers">Developers</a><a href="/docs">API Docs</a><a href="#try">Try it</a></div>
         <div><h4>Trust</h4><a href="#privacy">Privacy</a><a href="#privacy">Safety</a><a href="#privacy">Accessibility</a></div>
         <div><h4>Connect</h4><a href="/login?mode=signup">Get started</a><a href="/login">Sign in</a><a href="/documents">Documents</a></div>
       </nav>

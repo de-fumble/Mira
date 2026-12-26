@@ -27,6 +27,7 @@ import {
 } from "@/app/admin-api-actions";
 import {
   BILLING_TYPE_LABELS,
+  DEFAULT_API_CURRENCY,
   PAYMENT_STATUS_LABELS,
   QUOTA_PACK_PRESETS,
   formatApiPrice,
@@ -63,7 +64,7 @@ const EMPTY_CREATE: FormState = {
   label: "Production key",
   quotaLimit: "500",
   priceAmount: "15000",
-  priceCurrency: "NGN",
+  priceCurrency: DEFAULT_API_CURRENCY,
   billingType: "per_quota",
   paymentStatus: "unpaid",
   status: "active",
@@ -921,7 +922,7 @@ function KeyFormFields({
 
       <div>
         <label htmlFor={`price-${showInitialStatus}`} className="label">
-          Price charged
+          Price charged ({form.priceCurrency === "NGN" ? "₦ NGN" : "$ USD"})
         </label>
         <input
           id={`price-${showInitialStatus}`}
@@ -944,7 +945,7 @@ function KeyFormFields({
           onChange={(e) => update("priceCurrency", e.target.value as ApiCurrency)}
           className="field mt-1.5 h-11 text-[15px]"
         >
-          <option value="NGN">NGN (₦)</option>
+          <option value="NGN">NGN (₦) · Default</option>
           <option value="USD">USD ($)</option>
         </select>
       </div>

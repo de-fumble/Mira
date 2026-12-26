@@ -24,7 +24,7 @@ import { requireAdmin } from "@/lib/admin";
 import { getClaudeStatus, getDeepgramStatus, getGeminiStatus, getSubscriptionStats, getUsageStats, type Service, type SubscriptionStats, type UsageStats } from "@/lib/admin-stats";
 import { formatNaira } from "@/lib/billing-rules";
 import { getDeveloperApiOverviewSnippet, type DeveloperApiOverviewSnippet } from "@/lib/developer-api";
-import { formatApiPrice } from "@/lib/developer-api-format";
+import { DEFAULT_USD_TO_NGN_RATE, formatApiPrice } from "@/lib/developer-api-format";
 import { FEATURES, getFeatureRows } from "@/lib/features";
 import { getRecentReviewFailures } from "@/lib/review-stats";
 import { formatShortDate, formatTime, getClock, type Clock as ClockT } from "@/lib/time";
@@ -64,9 +64,11 @@ async function Overview() {
   const lowBalance = deepgram.balanceUsd !== null && deepgram.balanceUsd < deepgram.lowBalanceUsd;
   const issues = down.length + (lowBalance ? 1 : 0) + usage.attention.unfinished + usage.attention.stuckNotes + reviewFailures;
   const checkedAt = formatTime(new Date().toISOString(), clock);
-  // "$199.99" in every locale (not "US$199.99").
+  // "$199.99" in every locale (not "US$199.99"); Naira is shown as the primary currency.
+  const usdToNgn = Number(process.env.USD_TO_NGN_RATE ?? DEFAULT_USD_TO_NGN_RATE) || DEFAULT_USD_TO_NGN_RATE;
   const usd = (n: number) =>
-    new Intl.NumberFormat(clock.locale, { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol" }).format(n);
+    new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol" }).format(n);
+  const ngnFromUsd = (n: number) => formatNaira(Math.round(n * usdToNgn));
 
   return (
     <div className="flex flex-col gap-5">
@@ -100,9 +102,9 @@ async function Overview() {
           {deepgram.balanceUsd !== null ? (
             <>
               <p className="mt-4 text-[44px] font-semibold leading-none tracking-[-0.04em] tabular-nums">
-                {usd(deepgram.balanceUsd)}
+                {ngnFromUsd(deepgram.balanceUsd)}
               </p>
-              <p className="mt-2 text-[14px] text-ink-3">remaining credit</p>
+              <p className="mt-2 text-[14px] text-ink-3">remaining credit · ≈ {usd(deepgram.balanceUsd)} USD</p>
               <dl className="mt-6 grid grid-cols-2 gap-3 border-t border-line pt-5 text-[14px]">
                 <div>
                   <dt className="text-ink-3">This month</dt>
@@ -115,7 +117,7 @@ async function Overview() {
               </dl>
               {lowBalance && (
                 <Notice tone="warn" title="Balance is running low" className="mt-5">
-                  Below {usd(deepgram.lowBalanceUsd)}. Top up so recordings keep working.
+                  Below {ngnFromUsd(deepgram.lowBalanceUsd)} ({usd(deepgram.lowBalanceUsd)}). Top up so recordings keep working.
                 </Notice>
               )}
             </>
@@ -346,8 +348,8 @@ function Subscriptions({ subs, billingOn }: { subs: SubscriptionStats; billingOn
 
 function DeveloperApiCard({ api, enabled, locale }: { api: DeveloperApiOverviewSnippet; enabled: boolean; locale: string }) {
   const revParts: string[] = [];
-  if (api.paidNgn > 0 || api.paidUsd === 0) revParts.push(formatApiPrice(api.paidNgn, "NGN", locale));
-  if (api.paidUsd > 0) revParts.push(formatApiPrice(api.paidUsd, "USD", locale));
+  if (api.paidNgn > 0 || api.paidUsd === 0) revParts.push(formatApiPrice(api.paidNgn, "NGN"));
+  if (api.paidUsd > 0) revParts.push(formatApiPrice(api.paidUsd, "USD"));
 
   return (
     <section aria-labelledby="dev-api-summary" className="card animate-fade-up overflow-hidden">

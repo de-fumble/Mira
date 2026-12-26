@@ -111,11 +111,19 @@ export const PAYMENT_STATUS_LABELS: Record<ApiPaymentStatus, string> = {
   trial: "Trial",
 };
 
+export const DEFAULT_API_CURRENCY: ApiCurrency = "NGN";
+export const DEFAULT_USD_TO_NGN_RATE = 1600;
+
 export const QUOTA_PACK_PRESETS = [500, 1000, 2500, 5000, 10000] as const;
 
-export function formatApiPrice(amount: number, currency: ApiCurrency, locale?: string): string {
+export function formatApiPrice(
+  amount: number,
+  currency: ApiCurrency = DEFAULT_API_CURRENCY,
+  locale?: string,
+): string {
   const num = Number.isFinite(amount) ? amount : 0;
-  const resolvedLocale = locale ?? (currency === "NGN" ? "en-NG" : "en-US");
+  // Always render Naira with en-NG so the ₦ symbol is preserved consistently.
+  const resolvedLocale = currency === "NGN" ? "en-NG" : (locale ?? "en-US");
   const hasDecimals = Math.abs(num % 1) > 0.001;
   return new Intl.NumberFormat(resolvedLocale, {
     style: "currency",
