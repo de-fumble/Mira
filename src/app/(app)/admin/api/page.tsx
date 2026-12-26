@@ -25,6 +25,7 @@ const ENDPOINTS = [
   { method: "POST", path: "/api/v1/listen", rule: "1 unit / min audio" },
   { method: "POST", path: "/api/v1/speak", rule: "1 unit / 1k chars" },
   { method: "POST", path: "/api/v1/read", rule: "1 unit / 1k chars" },
+  { method: "POST", path: "/api/v1/auth/grant", rule: "1 unit / live token" },
   { method: "GET", path: "/api/v1/models", rule: "1 unit / request" },
   { method: "GET", path: "/api/v1/usage", rule: "Free" },
 ] as const;

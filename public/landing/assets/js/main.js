@@ -534,6 +534,10 @@
         meta: "Content-Type: audio/mpeg · 1 unit charged",
         body: `<binary MP3 audio stream — Aura-2 Athena voice>`,
       },
+      grant: {
+        meta: "X-Mira-Quota-Remaining: 498 · 1 unit charged",
+        body: `{\n  "access_token": "eyJhbGciOi...",\n  "expires_in": 30\n}`,
+      },
       models: {
         meta: "X-Mira-Quota-Remaining: 498 · 1 unit charged",
         body: `{\n  "stt": [{ "name": "nova-3", "languages": ["en"] }],\n  "tts": [{ "name": "aura-2-athena-en", "architecture": "aura-2" }]\n}`,

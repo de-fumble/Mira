@@ -419,6 +419,14 @@
               </li>
               <li>
                 <div class="dev__ep-main">
+                  <span class="dev__method dev__method--post">POST</span>
+                  <code>/api/v1/auth/grant</code>
+                </div>
+                <span class="dev__ep-desc">Mint a short-lived token (10–60 s) for live streaming audio.</span>
+                <span class="dev__ep-cost">1 unit / token</span>
+              </li>
+              <li>
+                <div class="dev__ep-main">
                   <span class="dev__method dev__method--get">GET</span>
                   <code>/api/v1/models</code>
                 </div>
@@ -470,6 +478,7 @@
           <div class="dev__code-tabs" role="tablist" aria-label="API endpoint examples">
             <button type="button" role="tab" aria-selected="true" aria-controls="dev-code-listen" id="dev-tab-listen" class="dev__code-tab" data-dev-tab="listen">POST /listen</button>
             <button type="button" role="tab" aria-selected="false" aria-controls="dev-code-speak" id="dev-tab-speak" class="dev__code-tab" data-dev-tab="speak" tabindex="-1">POST /speak</button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="dev-code-grant" id="dev-tab-grant" class="dev__code-tab" data-dev-tab="grant" tabindex="-1">POST /auth/grant</button>
             <button type="button" role="tab" aria-selected="false" aria-controls="dev-code-models" id="dev-tab-models" class="dev__code-tab" data-dev-tab="models" tabindex="-1">GET /models</button>
             <button type="button" role="tab" aria-selected="false" aria-controls="dev-code-usage" id="dev-tab-usage" class="dev__code-tab" data-dev-tab="usage" tabindex="-1">GET /usage</button>
           </div>
@@ -492,6 +501,14 @@
   -H "Content-Type: application/json" \
   -d '{"text":"Hello from Mira API."}' \
   --output speech.mp3</code></pre>
+
+            <pre class="dev__pre" role="tabpanel" id="dev-code-grant" aria-labelledby="dev-tab-grant" hidden><code data-template="curl -X POST &quot;__ORIGIN__/api/v1/auth/grant&quot; \
+  -H &quot;Authorization: Token mira_sk_your_api_key&quot; \
+  -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;ttl_seconds&quot;:30}'">curl -X POST "https://your-mira-domain/api/v1/auth/grant" \
+  -H "Authorization: Token mira_sk_your_api_key" \
+  -H "Content-Type: application/json" \
+  -d '{"ttl_seconds":30}'</code></pre>
 
             <pre class="dev__pre" role="tabpanel" id="dev-code-models" aria-labelledby="dev-tab-models" hidden><code data-template="curl &quot;__ORIGIN__/api/v1/models&quot; \
   -H &quot;Authorization: Token mira_sk_your_api_key&quot;">curl "https://your-mira-domain/api/v1/models" \

@@ -193,18 +193,19 @@ async function handleProxy(
     );
   }
 
-  // Strict allowlist — blocks /v1/projects, /v1/keys, /v1/balances, /v1/auth/*, /v1/members, /v1/manage, etc.
+  // Strict allowlist — blocks /v1/projects, /v1/keys, /v1/balances, other /v1/auth/*, /v1/members, /v1/manage, etc.
   const isListen = method === "POST" && cleanPath.length === 1 && cleanPath[0] === "listen";
   const isSpeak = method === "POST" && cleanPath.length === 1 && cleanPath[0] === "speak";
   const isRead = method === "POST" && cleanPath.length === 1 && cleanPath[0] === "read";
+  const isAuthGrant = method === "POST" && cleanPath.length === 2 && cleanPath[0] === "auth" && cleanPath[1] === "grant";
   const isModels =
     method === "GET" && cleanPath[0] === "models" && (cleanPath.length === 1 || cleanPath.length === 2);
 
-  if (!isListen && !isSpeak && !isRead && !isModels) {
+  if (!isListen && !isSpeak && !isRead && !isAuthGrant && !isModels) {
     return apiError(
       403,
       "ENDPOINT_NOT_ALLOWED",
-      `Endpoint ${method} ${endpoint} is not available on the Mira API. Allowed endpoints: POST /api/v1/listen, POST /api/v1/speak, POST /api/v1/read, GET /api/v1/models, GET /api/v1/usage.`,
+      `Endpoint ${method} ${endpoint} is not available on the Mira API. Allowed endpoints: POST /api/v1/listen, POST /api/v1/speak, POST /api/v1/read, POST /api/v1/auth/grant, GET /api/v1/models, GET /api/v1/usage.`,
       requestId,
     );
   }
@@ -232,6 +233,64 @@ async function handleProxy(
         },
         cache: "no-store",
         signal: AbortSignal.timeout(25_000),
+      });
+
+      if (!upstreamRes.ok) {
+        return handleUpstreamError({ res: upstreamRes, key, method, endpoint, requestId, startedAt });
+      }
+
+      const bodyText = await upstreamRes.text();
+      const updated = await recordApiUsage({
+        key,
+        units: 1,
+        method,
+        endpoint,
+        statusCode: upstreamRes.status,
+        latencyMs: Date.now() - startedAt,
+      });
+
+      return new Response(bodyText, {
+        status: upstreamRes.status,
+        headers: {
+          "Content-Type": upstreamRes.headers.get("content-type") ?? "application/json",
+          ...quotaHeaders(requestId, updated.quotaLimit, updated.quotaUsed, 1),
+        },
+      });
+    }
+
+    if (isAuthGrant) {
+      const contentLength = Number(request.headers.get("content-length") ?? 0);
+      if (contentLength > 4096) {
+        return apiError(413, "PAYLOAD_TOO_LARGE", "Request body exceeds the 4 KB limit.", requestId);
+      }
+
+      let ttlSeconds = 30;
+      const rawText = await request.text();
+      if (rawText.length > 4096) {
+        return apiError(413, "PAYLOAD_TOO_LARGE", "Request body exceeds the 4 KB limit.", requestId);
+      }
+      if (rawText.trim()) {
+        try {
+          const parsed = JSON.parse(rawText) as { ttl_seconds?: unknown };
+          const requestedTtl = Number(parsed?.ttl_seconds);
+          if (Number.isFinite(requestedTtl) && requestedTtl > 0) {
+            ttlSeconds = Math.min(60, Math.max(10, Math.round(requestedTtl)));
+          }
+        } catch {
+          return apiError(400, "INVALID_JSON", "Request body must be valid JSON.", requestId);
+        }
+      }
+
+      const upstreamRes = await fetch(`${DG_BASE}/auth/grant`, {
+        method: "POST",
+        headers: {
+          Authorization: `Token ${deepgramKey}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ ttl_seconds: ttlSeconds }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(15_000),
       });
 
       if (!upstreamRes.ok) {
